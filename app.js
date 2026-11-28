@@ -2644,6 +2644,7 @@
     const panel = h("div", { class: "panel stack" }, [
       h("p", { class: "note" }, `${operator.accounts} of ${operator.maxAccounts} accounts. Counts only: the hub cannot read what any account holds.`),
       operator.backups ? h("p", { class: "note", id: "backup-state" }, backupLine(operator.backups)) : null,
+      operator.backups?.on && operator.backups.offsite ? h("p", { class: "note", id: "offsite-state" }, offsiteLine(operator.backups.offsite)) : null,
       h("ul", { class: "list" }, operator.rows.map((r) => h("li", { "data-account": String(r.account) }, [
         h("div", { class: "grow" }, [
           h("span", { class: "rank-name" }, r.yours ? `Account ${r.account} (yours)` : `Account ${r.account}`),
@@ -2673,6 +2674,11 @@
     if (!b.on) return "Backups are off: no backup key is set.";
     const last = b.lastAt ? `Last backup ${ago(b.lastAt)}` : "No backup yet";
     return `${b.failed ? "The last try at a backup failed. " : ""}${last}. Each is kept ${b.keepDays} days.`;
+  }
+
+  function offsiteLine(o) {
+    if (o.failed) return `Off-site copy failed, trying again within the hour.${o.lastAt ? ` Last good copy ${ago(o.lastAt)}.` : ""}`;
+    return o.lastAt ? `Off-site copy ${ago(o.lastAt)}.` : "No off-site copy yet.";
   }
 
   async function deleteAccount(r) {
