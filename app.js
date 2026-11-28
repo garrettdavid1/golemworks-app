@@ -735,7 +735,7 @@
     question: ["Question", "Pick an answer, add words if you like, and Send: they go in together as the answer."],
     dialog: ["Dialog", "Pick an option, or reply to cancel it and say why."],
     gate: ["Gate", "Approve moves the flow on. Hold sends it back with your note. A reply alone asks the golem without deciding."],
-    stopped: ["Stopped", "Resume starts the Orchestrator's session again, as the desktop's Resume does. Words sent with it wait until it is back."],
+    stopped: ["Stopped", "Resume starts the Overlord's session again, as the desktop's Resume does. Words sent with it wait until it is back."],
     flag: ["Needs you", "Reply, or tell it you'll do it at the PC."],
     ask: ["Question", "Pick an answer or reply."],
     status: ["Needs you", "Reply, or tell it you'll do it at the PC."],
@@ -1498,7 +1498,7 @@
     const gate = !paused && !updateFailed && asks.every((a) => a.kind === "gate");
     const node = h("article", { class: `card need attention${gate ? " gate" : ""}${g.type === "overlord" ? " overlord orchestrator" : ""}`, "data-state": gate || (paused && !updateFailed && !asks.length) ? "waiting" : "blocked", "data-pane": g.name }, [
       h("button", { type: "button", class: "card-open", "aria-label": `Open ${g.label || g.name}${ClaudeAccount.name(g.account) ? `, ${ClaudeAccount.label(ClaudeAccount.name(g.account))}` : ""}`, onclick: () => openGolem(g) }, [
-        h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(g.state, g)]),
+        h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" && (g.label || g.name) !== "Overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(g.state, g)]),
         h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account)),
         stepsOf(g),
       ]),
@@ -1604,7 +1604,7 @@
       "data-pane": g.name,
       onclick: () => openGolem(g),
     }, [
-      h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(state, g)]),
+      h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" && (g.label || g.name) !== "Overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(state, g)]),
       h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account)),
       stepsOf(g),
       waitLine(g) ? h("div", { class: "card-status" }, waitLine(g)) : need ? h("div", { class: need.david ? "card-attention" : "card-status" }, need.text) : cardLine(g) ? h("div", { class: "card-status" }, cardLine(g)) : null,
