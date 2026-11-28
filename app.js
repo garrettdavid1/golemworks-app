@@ -575,6 +575,8 @@
       feed = next;
       pruneAskMarks();
       markAnswered();
+      quietPolled(next.workshops);
+      reviveStream();
       redrawHeld();
       // Seen sealed with the key held: from now on this phone sends tasks only sealed and trusts no plaintext list.
       if (feed?.encryption?.tasksSealed && taskReader && !taskReader.sticky(myAccount())) sealer().then((acts) => acts && taskReader.markSealed(acts.accountId()), () => {});
@@ -1746,6 +1748,12 @@
   let quietGot = 0;
   const quietMissed = () => void quietWanted++;
   const quietStale = () => quietGot < quietWanted;
+  // Per workshop, when the record behind the last chat fetch came: a poll naming a newer one for the open sheet counts as missed, whatever the live stream said.
+  const quietFetchedAt = new Map();
+  const quietPolled = (workshops) => {
+    const w = (workshops || []).find((x) => x.id === sheetGolem?.workshopId);
+    if (w && quietFetchedAt.has(w.id) && (w.quietAt ?? null) !== quietFetchedAt.get(w.id)) quietMissed();
+  };
   const quietKey = (g) => `${g.workshopId}/${g.golemId}`;
   const askKeyOf = (ask) => `${ask.workshopId}:${ask.id}`;
   // A message sent from the open chat lands at the newest, even from scrolled up (David, 2026-11-21); an answer to the Orchestrator's question leaves it where it was (G-110).
@@ -1809,7 +1817,7 @@
     if (g.type !== "overlord" || g.namesOnly || !sealed || typeof QuietChat === "undefined") return null;
     const mark = quietWanted;
     const got = await api("GET", `/api/quiet/${encodeURIComponent(g.workshopId)}`).catch(() => null);
-    if (got) quietGot = Math.max(quietGot, mark);
+    if (got) (quietGot = Math.max(quietGot, mark)), quietFetchedAt.set(g.workshopId, got.at ?? null);
     else quietWanted = Math.max(quietWanted, quietGot + 1);
     const view = await sealed.quiet(feed?.accountId, g.workshopId, got);
     return view && view.golemId === g.golemId ? view : null;
@@ -3782,8 +3790,8 @@
   // A change on any surface (this page, the phone, the desktop) shows on the others at once: the hub says what to fetch again.
   let events = null;
   let enroll = null;
-  function listen() {
-    if (events || typeof EventSource === "undefined") return;
+  function listen({ reconnect = false } = {}) {
+    if (events|| typeof EventSource === "undefined") return;
     events = new EventSource(`${HUB}/api/events`, { withCredentials: Boolean(HUB) });
     let timer = null;
     let lists = false;
@@ -3799,7 +3807,7 @@
     };
     events.addEventListener("account", () => (again(true), enroll?.refresh()));
     // A reconnect after the stream dropped (a phone asleep, a network change) catches up on what it missed.
-    let opened = false;
+    let opened = reconnect;
     events.addEventListener("open", () => {
       if (opened) (again(true), enroll?.refresh());
       if (opened) quietMissed();
@@ -3809,6 +3817,13 @@
     // The Orchestrator's Quiet feed changed: only an open chat fetches it.
     events.addEventListener("quiet", quietMissed);
     events.addEventListener("quiet", () => quietArrived().catch(() => {}));
+  }
+
+  /** A stream refused once (the hub answering 502 mid-release) is closed for good and never retries: a poll that gets through opens a new one. */
+  function reviveStream() {
+    if (events?.readyState !== 2) return;
+    events = null;
+    listen({ reconnect: true });
   }
 
   // Signed out, an invite or setup link arriving in the address offers its passkey at once.
