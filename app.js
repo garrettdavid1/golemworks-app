@@ -3178,7 +3178,7 @@
       if (grant) {
         // ?surface=desktop stays: a reload must still be the desktop's page.
         // A new account has no workshop yet: it lands where its install command is shown (README "Downloads").
-        history.replaceState(null, "", `/${location.search}${grant.signup && !DESKTOP ? "#overlords" : "#fleet"}`);
+        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#overlords" : "#fleet"}`);
         await start();
         return toast(grant.signup ? "Your account is ready. Install Golemworks on your computer next." : "Passkey added.");
       }
@@ -3746,6 +3746,12 @@
       me = await api("GET", "/api/me");
     } catch {
       me = null;
+    }
+    try {
+      // The one-address site's front page sends a browser that has signed in straight to the app (site/gate.js).
+      if (me?.signedIn) localStorage.setItem("golemworks-signed-in", "1");
+    } catch {
+      // Storage is full or blocked: the front page just shows its Sign in link.
     }
     if (!me?.signedIn || linkGrant()) return signInView();
     freshUntil = Date.parse(me.freshUntil || "") || 0; // signing in counts as the check

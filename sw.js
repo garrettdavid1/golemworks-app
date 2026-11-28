@@ -37,7 +37,8 @@ self.addEventListener("notificationclick", (event) => {
   const target = `/${new URL(event.notification.data?.url || "/#fleet", self.location.origin).hash || "#fleet"}`;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
+      // The one-address site's other pages share this origin and open nothing: only the app's own window counts.
+      for (const client of list.filter((c) => ["/", "/app.html"].includes(new URL(c.url, self.location.origin).pathname))) {
         if ("focus" in client) {
           client.postMessage({ type: "open", url: target });
           return client.focus();
