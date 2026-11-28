@@ -2643,11 +2643,13 @@
     const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
     const panel = h("div", { class: "panel stack" }, [
       h("p", { class: "note" }, `${operator.accounts} of ${operator.maxAccounts} accounts. Counts only: the hub cannot read what any account holds.`),
+      operator.backups ? h("p", { class: "note", id: "backup-state" }, backupLine(operator.backups)) : null,
       h("ul", { class: "list" }, operator.rows.map((r) => h("li", { "data-account": String(r.account) }, [
         h("div", { class: "grow" }, [
           h("span", { class: "rank-name" }, r.yours ? `Account ${r.account} (yours)` : `Account ${r.account}`),
           h("span", { class: "note" }, `${r.workshops} workshop${r.workshops === 1 ? "" : "s"} (${r.online} online) · ${r.passkeys} passkey${r.passkeys === 1 ? "" : "s"} · ${r.phones} with notifications · ${mb(r.bytes)} · ${r.encryption === "required" ? "" : `older account: encryption ${r.encryption} · `}${r.lastSeenAt ? `seen ${ago(r.lastSeenAt)}` : "not seen yet"} · made ${r.createdAt ? new Date(r.createdAt).toLocaleDateString() : "before accounts"}`),
         ]),
+        r.yours ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
       ]))),
     ]);
     if (signupLink && Date.parse(signupLink.expiresAt) > Date.now()) {
@@ -2665,6 +2667,37 @@
     }
     panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: newSignup }, "Make a sign-up link")]));
     return panel;
+  }
+
+  function backupLine(b) {
+    if (!b.on) return "Backups are off: no backup key is set.";
+    const last = b.lastAt ? `Last backup ${ago(b.lastAt)}` : "No backup yet";
+    return `${b.failed ? "The last try at a backup failed. " : ""}${last}. Each is kept ${b.keepDays} days.`;
+  }
+
+  async function deleteAccount(r) {
+    if (!confirm(`Delete account ${r.account}? Its passkeys, computers, tasks and files are erased. Backups made before now keep a copy until they expire.`)) return;
+    try {
+      await withFaceId(() => api("DELETE", `/api/operator/accounts/${encodeURIComponent(r.ref)}`));
+      toast("Account deleted.");
+    } catch (error) {
+      toast(error.message, true);
+    }
+    await refreshLists();
+    render();
+  }
+
+  async function deleteOwnAccount() {
+    if (!confirm("Delete your account? Your passkeys, computers, tasks and files are erased, and this cannot be undone. Backups made before now keep a copy until they expire.")) return;
+    try {
+      await withFaceId(() => api("DELETE", "/api/account", { confirm: "delete" }));
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
+    events?.close();
+    location.hash = "";
+    location.reload();
   }
 
   /** A 7-day, one-use link that makes a new, empty account; the operator sends it to the person it is for. */
@@ -2889,6 +2922,8 @@
     }
     // Invite links come from the phone: on a computer a golem could read one.
     panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", onclick: signOut }, "Sign out")]));
+    // The hub's own account cannot go; on a computer a golem could press it.
+    if (me && !me.operator && !DESKTOP) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", onclick: deleteOwnAccount }, "Delete account")]));
     return panel;
   }
 
