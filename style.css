@@ -644,4 +644,9 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 /* Settings > Voice: a long voice name never squeezes the label away. */
 .voice-label { flex: none !important; }
 .voice-pick { flex: 1; min-width: 0; max-width: 70%; }
-.voice-log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; user-select: text; }
+.voice-more { cursor: pointer; padding: 10px 0; }
+.voice-current { color: var(--accent); font-weight: 700; margin: 4px 0 0; }
+.voice-language { margin: 14px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.voice-names { list-style: none; margin: 0; padding: 0; columns: 2 130px; column-gap: 12px; font-size: 15px; }
+.voice-names li { break-inside: avoid; padding: 3px 0; overflow-wrap: anywhere; }
+.voice-names li[aria-current] { color: var(--accent); font-weight: 700; }

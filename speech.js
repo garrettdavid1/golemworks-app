@@ -39,19 +39,40 @@ const Speech = (() => {
         return list;
       },
       all: () => [...seen.values()],
-      /** The voice picked by name (the phone's fresh object when it lists it); null for iPhone default: set no voice and no lang, and iOS uses its own. */
+      /** The voice picked by name, an English one first (the picker offers those), the phone's fresh object when it lists it; null for iPhone default: set no voice and no lang, and iOS uses its own. */
       resolve(fresh, saved) {
         this.note(fresh);
-        return (saved && ([...(fresh || [])].find((v) => v.name === saved) || seen.get(saved))) || null;
+        const named = [...(fresh || [])].filter((v) => v.name === saved);
+        return (saved && (named.find((v) => /^en/i.test(v.lang)) || named[0] || seen.get(saved))) || null;
       },
     };
   }
 
-  /** One snapshot of what the phone reports, English entries in full, as lines for Settings. */
-  function describeVoices(when, list) {
-    const all = [...(list || [])];
-    const en = all.filter((v) => String(v.lang || "").toLowerCase().startsWith("en"));
-    return [`${when}: ${all.length} voices, ${en.length} English`, ...en.map((v) => `  ${v.name} | ${v.lang} | ${v.voiceURI} | ${v.localService ? "local" : "network"}${v.default ? " | default" : ""}`)].join("\n");
+  /** A voice's language tag as the web writes it: some phones say en_US. */
+  const languageTag = (v) => String(v?.lang || "").replace(/_/g, "-");
+
+  /** A language as people say it, "English (United States)"; the tag itself where the browser cannot name it. */
+  function languageName(tag) {
+    try {
+      return new Intl.DisplayNames(["en"], { type: "language", languageDisplay: "standard" }).of(tag.replace(/-001$/, "")) || tag;
+    } catch {
+      return tag || "Other";
+    }
+  }
+
+  /** Every voice the device reports, grouped by language: English first, then by language name; names in order, each once. */
+  function voiceGroups(list) {
+    const byTag = new Map();
+    for (const v of list || []) {
+      if (!v?.name) continue;
+      const tag = languageTag(v);
+      if (!byTag.has(tag)) byTag.set(tag, new Set());
+      byTag.get(tag).add(v.name);
+    }
+    const english = (tag) => /^en(-|$)/i.test(tag);
+    return [...byTag]
+      .map(([tag, names]) => ({ tag, language: languageName(tag), names: [...names].sort((a, b) => a.localeCompare(b)) }))
+      .sort((a, b) => english(b.tag) - english(a.tag) || a.language.localeCompare(b.language));
   }
 
   /** Voices for the Settings picker: English first, novelty voices out, the rest by name. */
@@ -61,7 +82,7 @@ const Speech = (() => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  return { sayable, pieces, voiceBook, describeVoices, pickerVoices };
+  return { sayable, pieces, voiceBook, languageTag, voiceGroups, pickerVoices };
 })();
 
 if (typeof module !== "undefined") module.exports = Speech;

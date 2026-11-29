@@ -1121,17 +1121,13 @@
   const voices = typeof speechSynthesis !== "undefined" ? speechSynthesis : null;
   let reading = null; // { key, paused } while a reply is being read
   const book = Speech.voiceBook();
-  const voiceLog = [];
-  const snap = (when) => {
-    if (!voices) return;
-    const list = voices.getVoices();
-    book.note(list);
-    voiceLog.push(Speech.describeVoices(`${new Date().toLocaleTimeString()} ${when}`, list));
-    if (voiceLog.length > 12) voiceLog.shift();
-    document.dispatchEvent(new Event("gwh-voicelog"));
-  };
-  snap("page load");
-  voices?.addEventListener?.("voiceschanged", () => snap("voiceschanged"));
+  let voicesOpen = false; // Settings > Voice's list of every voice: stays open across redraws until closed
+  let fillVoiceRow = null; // redraws the drawn Voice page's picker and list in place
+  book.note(voices?.getVoices());
+  voices?.addEventListener?.("voiceschanged", () => {
+    book.note(voices.getVoices());
+    fillVoiceRow?.();
+  });
   // This phone's choice (Settings > Voice); empty is iPhone default, which sets no voice: iOS speaks with its Spoken Content voice, downloaded ones included. A later "voice source" (phone or ElevenLabs, G-172) slots in at readAloud.
   const VOICE_KEY = "gwh-voice";
   const savedVoice = () => {
@@ -1183,8 +1179,6 @@
       said.onerror = (e) => e.error !== "interrupted" && e.error !== "canceled" && over();
       voices.speak(said);
     });
-    snap(`Listen: wanted ${pickVoice()?.name || "iPhone default"}, saved "${savedVoice()}"`);
-    setTimeout(() => snap("Listen +2s"), 2000);
     redrawReading();
   }
 
@@ -1205,25 +1199,43 @@
     }
   }
 
-  /** The Settings voice picker: iPhone default first, then every English voice this phone reports; a change reads a sample so it can be heard. */
+  /** Every voice this device reports, under its language, the one Listen uses marked. */
+  function voiceList() {
+    const fresh = voices.getVoices();
+    const current = book.resolve(fresh, savedVoice());
+    const groups = Speech.voiceGroups([...fresh, ...book.all()]);
+    if (!groups.length) return [h("p", { class: "note" }, "This device has not listed any voices yet.")];
+    return [
+      h("p", { class: "note voice-current" }, `Current: ${current?.name || "iPhone default"}`),
+      ...groups.flatMap((g) => [
+        h("h3", { class: "voice-language" }, g.language),
+        h("ul", { class: "voice-names" }, g.names.map((name) => {
+          const on = current?.name === name && Speech.languageTag(current) === g.tag;
+          return h("li", { "aria-current": on ? "true" : null }, on ? `✓ ${name}` : name);
+        })),
+      ]),
+    ];
+  }
+
+  /** The Settings voice picker: iPhone default first, then every English voice this device reports; a change reads a sample so it can be heard. */
   function voiceRow() {
     if (!voices) return null;
     const select = h("select", { "aria-label": "Voice", class: "voice-pick", onchange: (e) => setVoice(e.target.value) });
+    const all = h("div", { class: "voice-all" });
     const fill = () => {
       book.note(voices.getVoices());
       const list = Speech.pickerVoices(book.all());
       select.replaceChildren(h("option", { value: "" }, "iPhone default"), ...list.map((v) => h("option", { value: v.name }, v.name)));
       select.value = list.some((v) => v.name === savedVoice()) ? savedVoice() : "";
+      all.replaceChildren(...voiceList());
     };
     fill();
-    voices.addEventListener?.("voiceschanged", () => select.isConnected && fill());
-    document.addEventListener("gwh-voicelog", () => select.isConnected && fill());
-    const log = h("pre", { class: "note voice-log" }, voiceLog.join("\n\n"));
-    document.addEventListener("gwh-voicelog", () => log.isConnected && (log.textContent = voiceLog.join("\n\n")));
+    fillVoiceRow = fill;
+    const more = h("details", { open: voicesOpen, ontoggle: () => (voicesOpen = more.open) }, [h("summary", { class: "note voice-more" }, "Voices this device reports"), all]);
     return h("div", { class: "stack" }, [
       h("div", { class: "row" }, [h("div", { class: "grow voice-label" }, [h("span", { class: "rank-name" }, "Voice")]), select]),
       h("p", { class: "note" }, "iPhone default uses the voice chosen in iOS Settings > Accessibility > Spoken Content."),
-      h("details", {}, [h("summary", { class: "note" }, "Voices this Mobile reports"), log]),
+      more,
     ]);
   }
 
@@ -1232,6 +1244,7 @@
       if (name) localStorage.setItem(VOICE_KEY, name);
       else localStorage.removeItem(VOICE_KEY);
     } catch {}
+    fillVoiceRow?.();
     readAloud("voice-sample", "This is how Listen will sound.");
   }
 
