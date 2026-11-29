@@ -226,6 +226,15 @@ h2.group.needs { color: var(--blocked); }
 .standby-chip { align-self: flex-start; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--waiting); font: inherit; font-size: 13px; }
 h3.subgroup { margin: 10px 2px 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .watcher-list { display: flex; flex-direction: column; gap: 6px; }
+.routine-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dot name next" ". status status" ". acts acts"; align-items: center; gap: 4px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; }
+.routine-row .dot { grid-area: dot; }
+.routine-row .send-errors { grid-column: 1 / -1; }
+.routine-name { grid-area: name; font-weight: 700; overflow-wrap: anywhere; text-align: left; }
+button.routine-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; }
+.routine-status { grid-area: status; min-width: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.routine-next { grid-area: next; color: var(--muted); font-size: 12px; }
+.routine-acts { grid-area: acts; display: flex; gap: 8px; color: var(--muted); font-size: 13px; }
+.routine-row[data-health="stale"] { border-color: var(--stale); }
 .watcher-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "dot name status" ". when when"; align-items: baseline; gap: 2px 8px; width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; text-align: left; }
 .watcher-row .dot { grid-area: dot; align-self: center; }
 .watcher-name { grid-area: name; font-weight: 700; }

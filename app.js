@@ -1310,7 +1310,10 @@
     board.append(h("h2", { class: "group" }, "Golems"), viewSwitch({ active: golems.length - standby.length, standby: standby.length + added.length, completed: completed.length }), bar);
     if (boardView === "standby") board.append(...standbyView(standby, added));
     else if (boardView === "completed") board.append(...completedView(completed));
-    else board.append(...activeView(shown.filter(({ pane }) => !pane.standby), standby.length + added.length));
+    else {
+      const routines = shopsShown().flatMap((w) => (w.routines || []).filter((r) => !filters.workspace || r.workspace === filters.workspace).map((r) => ({ routine: r, workshop: w })));
+      board.append(...activeView(shown.filter(({ pane }) => !pane.standby), standby.length + added.length, routines));
+    }
     return board;
   }
 
@@ -1335,15 +1338,18 @@
   const byRank = (a, b) => (feed.workshops.findIndex((w) => w.id === a.workshopId) - feed.workshops.findIndex((w) => w.id === b.workshopId)) || (a.rank || 1e9) - (b.rank || 1e9);
 
   /** Active: the desktop Board's counts line, watchers apart, golems in rank order, and the done ones closed at the bottom. */
-  function activeView(shown, onStandby) {
+  function activeView(shown, onStandby, routines = []) {
     const out = [];
     const live = shown.filter(({ pane, ghost }) => !ghost && !["exited", "parked"].includes(pane.state)).map(({ pane }) => pane);
     const counts = ["working", "queued", "waiting", "done", "idle"].map((name) => [name, live.filter((g) => g.state === name).length]).filter(([name, n]) => n || !["queued", "waiting"].includes(name));
     const needing = shown.filter(({ pane }) => pane.needsYou).length;
     out.push(h("p", { class: "board-summary" }, [h("strong", {}, String(live.length)), ` golem${live.length === 1 ? "" : "s"}`, ...counts.flatMap(([name, n]) => [" · ", h("strong", {}, String(n)), ` ${STATE_LABEL[name].toLowerCase()}`]), " · ", h("strong", {}, String(needing)), " waiting on an overlord"]));
     if (onStandby) out.push(h("button", { type: "button", class: "standby-chip", onclick: () => ((boardView = "standby"), render()) }, `◷ ${onStandby} on Standby →`));
-    const watchers = shown.filter(({ pane }) => pane.watch);
-    if (watchers.length) out.push(h("h3", { class: "subgroup" }, "Routine Golems"), h("div", { class: "watcher-list" }, watchers.map(({ pane }) => watcherRow(pane))));
+    // A watching golem that does a saved routine golem's runs is that row, not one of its own.
+    const doing = new Set(routines.filter(({ routine }) => routine.golem).map(({ routine, workshop }) => `${workshop.id}/${routine.golem}`));
+    const listed = (pane) => doing.has(`${pane.workshopId}/${pane.name}`);
+    const watchers = shown.filter(({ pane }) => pane.watch && !listed(pane));
+    if (routines.length || watchers.length) out.push(h("h3", { class: "subgroup" }, "Routine Golems"), h("div", { class: "watcher-list" }, [...routines.map(({ routine, workshop }) => routineRow(routine, workshop, shown)), ...watchers.map(({ pane }) => watcherRow(pane))]));
     const golems = shown.filter(({ pane }) => !pane.watch).sort((a, b) => byRank(a.pane, b.pane));
     // A done golem waits in a closed group at the bottom, never above one still at work.
     const done = golems.filter(({ pane }) => pane.state === "done");
@@ -1352,6 +1358,41 @@
     else if (!done.length) out.push(h("div", { class: "empty" }, [h("strong", {}, "No golems"), "Nothing matches these filters."]));
     if (done.length) out.push(doneGroup(done));
     return out;
+  }
+
+  /** A saved routine golem: how its last run went, when it runs next, and Run now and Pause or Resume (Face ID). */
+  function routineRow(r, w, shown) {
+    const said = { ok: "OK", attention: "needs you", failed: "failed", "no-report": "no report", skipped: "skipped", missed: "missed", running: "running" };
+    const open = shown.find(({ pane }) => pane.workshopId === w.id && pane.name === r.golem);
+    const needs = open?.pane.needsYou;
+    const health = needs ? "blocked" : r.running ? "working" : r.paused || !r.last ? "idle" : r.last.state === "ok" ? "working" : ["attention", "failed"].includes(r.last.state) ? "blocked" : "stale";
+    const last = needs ? `needs you: ${needs}` : r.running ? "running now" : r.last ? `last: ${said[r.last.state]}${r.last.at ? ` ${dayTime(r.last.at)}` : ""}${r.last.line ? `, ${r.last.line}` : ""}` : "never run";
+    const next = r.paused ? "paused" : r.nextAt ? `next ${dayTime(r.nextAt)}` : "";
+    const key = `routine:${w.id}:${r.id}`;
+    const act = (action, label) => h("button", { type: "button", class: "small", onclick: async (e) => {
+      e.target.disabled = true;
+      clearError(key);
+      try {
+        // Built once: a passkey check covers this exact body, so the resend must match it.
+        const acts = await sealerFor(w.id);
+        const id = acts?.uuid();
+        const said = { routineId: r.id, action, pausedAt: r.pausedAt || null };
+        const body = acts ? { id, sealed: acts.seal(w.id, "routine", id, said) } : said;
+        const out = await withFaceId(() => api("POST", `/api/workshops/${encodeURIComponent(w.id)}/routine`, body));
+        toast(out.unconfirmed ? "Sent; the workshop has not confirmed it yet" : `${label}: ${r.name}`);
+      } catch (error) {
+        sayError(key, error.message);
+      }
+      await load();
+    } }, label);
+    return h("div", { class: "routine-row", "data-health": health }, [
+      h("span", { class: "dot", "data-state": health === "stale" ? "waiting" : health }),
+      open ? h("button", { type: "button", class: "routine-name", onclick: () => openGolem(open.pane) }, r.name) : h("span", { class: "routine-name" }, r.name),
+      h("span", { class: "routine-status" }, `${r.when} · ${last}`),
+      h("span", { class: "routine-next" }, next),
+      w.online === false ? h("span", { class: "routine-acts" }, "Workshop offline") : h("span", { class: "routine-acts" }, [r.paused || r.running ? null : act("run", "Run now"), act(r.paused ? "resume" : "pause", r.paused ? "Resume" : "Pause")]),
+      errorSlot(key),
+    ]);
   }
 
   /** A routine golem in one line: its health (amber one interval past the check it announced), its status, and its checks. */

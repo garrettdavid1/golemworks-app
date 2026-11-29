@@ -116,7 +116,7 @@
     const snoozedUntil = (value) => (typeof value === "string" && Date.parse(value) > now() ? new Date(value).toISOString() : null);
     // When Not now put an ask off (G-110): any valid time, else not put off.
     const stamp = (value) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null);
-    const blank = (w, problem) => ({ ...w, stale: problem, overlord: null, paused: null, version: null, update: null, golems: [], usage: null, standby: [], completed: [], workspaces: null, waiting: [] });
+    const blank = (w, problem) => ({ ...w, stale: problem, overlord: null, paused: null, version: null, update: null, golems: [], usage: null, standby: [], completed: [], workspaces: null, waiting: [], routines: [] });
 
     /** Why a sealed workshop shows nothing new, in the words Fleet puts after "Not updating:". */
     const why = (error) => (error.code === "no-key" ? "this device isn't approved yet: approve it from another device" : error.code === "rolled-back" ? "the hub served an older copy of its summary" : "its summary did not open here (changed, moved or under another key)");
@@ -165,6 +165,7 @@
           golems: list(s.golems).map((g) => ({ ...g, steps: list(g?.steps) })),
           usage: s.usage || null,
           standby: list(s.standby),
+          routines: list(s.routines),
           completed: list(s.completed),
           workspaces: s.workspaces ?? null,
           waiting: list(s.waiting),
