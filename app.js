@@ -1328,7 +1328,7 @@
     out.push(h("p", { class: "board-summary" }, [h("strong", {}, String(live.length)), ` golem${live.length === 1 ? "" : "s"}`, ...counts.flatMap(([name, n]) => [" · ", h("strong", {}, String(n)), ` ${STATE_LABEL[name].toLowerCase()}`]), " · ", h("strong", {}, String(needing)), " waiting on an overlord"]));
     if (onStandby) out.push(h("button", { type: "button", class: "standby-chip", onclick: () => ((boardView = "standby"), render()) }, `◷ ${onStandby} on Standby →`));
     const watchers = shown.filter(({ pane }) => pane.watch);
-    if (watchers.length) out.push(h("h3", { class: "subgroup" }, "Watchers"), h("div", { class: "watcher-list" }, watchers.map(({ pane }) => watcherRow(pane))));
+    if (watchers.length) out.push(h("h3", { class: "subgroup" }, "Routine Golems"), h("div", { class: "watcher-list" }, watchers.map(({ pane }) => watcherRow(pane))));
     const golems = shown.filter(({ pane }) => !pane.watch).sort((a, b) => byRank(a.pane, b.pane));
     // A done golem waits in a closed group at the bottom, never above one still at work.
     const done = golems.filter(({ pane }) => pane.state === "done");
@@ -1339,11 +1339,11 @@
     return out;
   }
 
-  /** A watcher in one line: its health (amber once it misses two checks), its status, and when it last and next checks. */
+  /** A routine golem in one line: its health (amber one interval past the check it announced), its status, and its checks. */
   function watcherRow(g) {
     const w = g.watch || {};
     const last = Date.parse(w.lastTickAt || "");
-    const stale = w.intervalMs && Number.isFinite(last) && Date.now() - last > 2 * w.intervalMs;
+    const stale = w.intervalMs && Number.isFinite(last) && Date.now() > (Date.parse(w.nextAt || "") || last + w.intervalMs) + w.intervalMs;
     const health = g.needsYou ? "blocked" : stale ? "stale" : last ? "working" : "idle";
     const when = w.lastTickAt ? `last check ${clockTime(w.lastTickAt)}${w.nextAt ? ` · next ${clockTime(w.nextAt)}` : ""}` : "no check yet";
     return h("button", { type: "button", class: "watcher-row", "data-health": health, onclick: () => openGolem(g) }, [
