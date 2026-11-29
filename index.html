@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
   <link rel="stylesheet" href="/vendor/golemworks/golem-art/golem-art.css" integrity="sha384-64Uh0UYnV8BpfgNXRTqHGofxVbGXR6Po5KrENeiGNqVrVoTd5r1S1PWIbYRO70lF" />
-  <link rel="stylesheet" href="/style.css" integrity="sha384-SykL9uEXTMl03MM2E9fR3d5/gxFH20bgtLk98Rl5Zns9dZTcBXj5wFK5QaT9yK6H" />
+  <link rel="stylesheet" href="/style.css" integrity="sha384-tgPOLSlzE7RODS7vhv61ki7h6+oV+/fJNYYYrjv2mfcS7QtV1kwEjC+2ert8Ygd3" />
   <link rel="stylesheet" href="/vendor/golemworks/golems.css" integrity="sha384-oTP6Q4etdxyW/XV95UfUOij+XowAAYjmKkxG4ZoEIa5gSXV3HFqkIV10YNYvWvFd" />
   <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-NTWFrmn3PthS0WBWVCKY3YLIHtvWJ/hMn/WIHdk6/9lXztb9cQa3KXoY3WQNgCe7" />
   <script src="/theme.js" integrity="sha384-pJVKV8WIdeu+3SbskQZoixL1TeoRRHw0cNdzFIUjge2vN0R20EVqVw3Ds7cDnpVL"></script>
@@ -33,9 +33,9 @@
     <div id="encryption-banner" class="encryption-banner" role="status" hidden></div>
     <main id="main" tabindex="-1"></main>
     <nav id="tabs" class="tabs" aria-label="Screens" hidden>
-      <a href="#fleet" data-screen="fleet"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.2 12 3l4.5 2.2 1.3 4.6-1.9 4.3H8.1L6.2 9.8z" /><path d="M9.6 9.1h1.3M13.1 9.1h1.3" /><path d="M5.5 20.5 8 17h8l2.5 3.5" /></svg><span>Fleet</span><span id="fleet-badge" class="badge" hidden></span></a>
-      <a href="#waiting" data-screen="waiting"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z" /><path d="M12 7.5V12l3 2" /></svg><span>Waiting</span></a>
-      <a href="#tasks" data-screen="tasks"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5h15v15h-15z" /><path d="M8 12.2l2.6 2.6L16 9.4" /></svg><span>Tasks</span></a>
+      <a href="#fleet" data-screen="fleet" data-tour="tab-fleet"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.2 12 3l4.5 2.2 1.3 4.6-1.9 4.3H8.1L6.2 9.8z" /><path d="M9.6 9.1h1.3M13.1 9.1h1.3" /><path d="M5.5 20.5 8 17h8l2.5 3.5" /></svg><span>Fleet</span><span id="fleet-badge" class="badge" hidden></span></a>
+      <a href="#waiting" data-screen="waiting" data-tour="tab-waiting"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z" /><path d="M12 7.5V12l3 2" /></svg><span>Waiting</span></a>
+      <a href="#tasks" data-screen="tasks" data-tour="tab-tasks"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5h15v15h-15z" /><path d="M8 12.2l2.6 2.6L16 9.4" /></svg><span>Tasks</span></a>
       <a href="#artifacts" data-screen="artifacts"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H7z" /><path d="M14 3.5v4h4" /><path d="M9.5 12h6M9.5 15.5h6" /></svg><span>Artifacts</span></a>
       <a href="#settings" data-screen="overlords"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.8 10.6 3.3h2.8l.3 2.5 1.5.7 2-1.6 1.9 1.9-1.6 2 .7 1.5 2.5.3v2.8l-2.5.3-.7 1.5 1.6 2-1.9 1.9-2-1.6-1.5.7-.3 2.5h-2.8l-.3-2.5-1.5-.7-2 1.6-1.9-1.9 1.6-2-.7-1.5-2.5-.3v-2.8l2.5-.3.7-1.5-1.6-2 1.9-1.9 2 1.6z" /><path d="M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" /></svg><span>Settings</span></a>
     </nav>
@@ -71,6 +71,7 @@
   <script src="/artifact-list.js" integrity="sha384-uMDjhteOOmcg9/9ceNjdF3Rl1lrr9gJb6G0WNiKMjE7Y35djtFx4YLOss2qam7tI"></script>
   <script src="/vendor/markdown-it.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
   <script src="/vendor/purify.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx"></script>
-  <script src="/app.js" integrity="sha384-9HtT+aP03Jw4cS8EWbaDVwkBhhRlsln2RZ8lAqLr3lq9q2SUfDmnJ1oPRXmHExPs"></script>
+  <script src="/tour.js" integrity="sha384-EqLTQVRp9nkbsWCdBJVgIfi0DtVyyRC5jFO5VxXibkrZU9WrJOO9hYMajKXDPeSZ"></script>
+  <script src="/app.js" integrity="sha384-p9GA2hu6NUelHUXKVPs1U0/8zIPfISM9mtVhh61eySASzXdQ0d6LtlSr6TkUKJdI"></script>
 </body>
 </html>

@@ -653,3 +653,15 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .voice-names { list-style: none; margin: 0; padding: 0; columns: 2 130px; column-gap: 12px; font-size: 15px; }
 .voice-names li { break-inside: avoid; padding: 3px 0; overflow-wrap: anywhere; }
 .voice-names li[aria-current] { color: var(--accent); font-weight: 700; }
+
+/* The overlay tour (public/tour.js): a ring around the anchor, the card in the other half of the screen. */
+.tour { position: fixed; inset: 0; z-index: 100; }
+.tour-ring { position: fixed; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 100vmax rgb(5 8 18 / 0.66); pointer-events: none; }
+.tour-card { position: fixed; left: 12px; right: 12px; max-width: 420px; margin: 0 auto; bottom: max(90px, calc(env(safe-area-inset-bottom) + 90px - var(--frame-short, 0px))); display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; max-height: 60vh; overflow-y: auto; }
+.tour-card.above { top: calc(env(safe-area-inset-top) + var(--edge-blur) + 12px); bottom: auto; }
+.tour-card h2 { margin: 0; font-family: var(--display); font-size: 19px; }
+.tour-card p { margin: 0; line-height: 1.45; }
+.tour-count { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.tour-done, .tour-how { color: var(--accent); }
+.tour-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel .note a { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }

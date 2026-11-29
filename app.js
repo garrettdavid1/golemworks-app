@@ -2472,12 +2472,12 @@
       // A required account never sees encryption by name: its group is the devices list (README "Encryption devices").
       return encryption ? [h("h2", { class: "group", id: "encryption" }, feed.encryption?.state === "required" ? "Your devices" : "Encryption"), encryption] : [];
     }
-    if (part === "general") return [h("div", { class: "panel stack" }, [h("div", { "data-tour": "notifications" }, [pushRow()]), themeRow()])];
+    if (part === "general") return [h("div", { class: "panel stack" }, [h("div", { "data-tour": "notifications" }, [pushRow()]), themeRow(), tourRow()])];
     if (part === "overlords") {
       if (!feed.workshops.length) return group("Overlords", h("p", { class: "note" }, DESKTOP ? "No overlords yet: pair a workshop below." : "No overlords yet: pair a workshop under Settings > Mobile."));
       return group("Overlords", h("p", { class: "note" }, "Drag to rank: rank orders the overlords at the top of Fleet. Only an overlord needing you sends a notification; a golem's need goes to its overlord."), rankList());
     }
-    if (part === "workshops") return group("Workshops", workshopsPanel());
+    if (part === "workshops") return group("Workshops", h("div", { "data-tour": "workshops" }, workshopsPanel()));
     // The phone shows a computer how to install Golemworks; the desktop app is installed already.
     if (part === "install") return !DESKTOP && (downloads?.installable.windows || downloads?.installable.mac) ? [h("h2", { class: "group", id: "install", "data-tour": "install" }, "Install on a computer"), installPanel()] : [];
     if (part === "link") return link && link.workshops.length > 1 ? group("Workshop link", linkPanel()) : [];
@@ -2488,6 +2488,16 @@
     if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
     const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
     return DESKTOP ? group("Changelog", changes) : [changes];
+  }
+
+  function tourRow() {
+    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Tour"), h("span", { class: "note" }, "A short walk through Mobile.")]), h("button", { type: "button", class: "small", onclick: startTour }, "Take the tour")]);
+  }
+
+  function startTour() {
+    // The tour's screens replace the entry, so a Settings page's back arrow goes to the list.
+    const go = (hash) => (history.replaceState({ underList: false }, "", hash), route());
+    Tour.start({ h, go, done: (key) => (key === "pair" ? Boolean(feed?.workshops.length) : key === "notify" && typeof Notification !== "undefined" && Notification.permission === "granted" && subscribed === true) });
   }
 
   /** The list of pages (#settings); Account is marked while a device or a passkey waits on an answer there. */
@@ -2630,7 +2640,8 @@
   /** Install commands (README "Downloads"): each holds its own download token, shown once, for 24 hours and 3 downloads. */
   function installPanel() {
     const { windows, mac } = downloads.installable;
-    const panel = h("div", { class: "panel stack" }, [h("p", { class: "note" }, `Run the command on the computer: ${[windows ? "in PowerShell on Windows" : null, mac ? "in Terminal on a Mac" : null].filter(Boolean).join(", or ")}. It installs Golemworks without an admin prompt; then pair it above. Each command works for 24 hours and 3 downloads.`)]);
+    const page = `${HUB || location.origin}/download`;
+    const panel = h("div", { class: "panel stack" }, [h("p", { class: "note" }, `Run the command on the computer: ${[windows ? "in PowerShell on Windows" : null, mac ? "in Terminal on a Mac" : null].filter(Boolean).join(", or ")}. It installs Golemworks without an admin prompt; then pair it above. Each command works for 24 hours and 3 downloads.`), h("p", { class: "note" }, ["Builds and a setup guide: on the computer, sign in to Mobile in its browser, then open ", h("a", { href: page, target: "_blank", rel: "noopener" }, page.replace(/^https?:\/\//, "")), "."])]);
     const shown = installCommand && Date.parse(installCommand.expiresAt) > Date.now() && downloads.commands.some((c) => c.id === installCommand.id && c.state === "open") ? installCommand : null;
     if (shown) {
       for (const [label, command, on] of [["Windows (PowerShell)", shown.windows, windows], ["Mac (Terminal)", shown.mac, mac]]) {
@@ -3302,6 +3313,7 @@
   }
 
   function signInView() {
+    if (typeof Tour !== "undefined") Tour.stop();
     tabs.hidden = true;
     title.textContent = "Golemworks";
     document.getElementById("back").hidden = true;
@@ -3421,6 +3433,8 @@
   }
 
   function showSheet(children) {
+    // A sheet asks for an answer: the tour gets out of its way.
+    if (typeof Tour !== "undefined") Tour.stop();
     const body = h("div", { class: "sheet-body" }, [h("div", { class: "sheet-head" }, [h("div", { class: "sheet-grip", "aria-hidden": "true" }), children[0]]), ...children.slice(1)]);
     sheet.replaceChildren(body);
     sheet.hidden = false;
@@ -3878,6 +3892,8 @@
     landingUntil = Date.now() + LANDING_MS;
     await load();
     schedule();
+    // Unasked only for an account with no computer yet; a new sign-up lands on Settings > Mobile.
+    if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !feed.workshops.length && !Tour.seen()) startTour();
   }
 
   // A change on any surface (this page, the phone, the desktop) shows on the others at once: the hub says what to fetch again.
