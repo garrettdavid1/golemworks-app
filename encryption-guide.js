@@ -12,7 +12,7 @@ const EncryptionGuide = (() => {
   /** The banner over every Mobile screen, or null: not in the desktop app, not on Settings, and gone once everything is encrypted. view: this phone's enrollment (Enroll's view()), if any. */
   function banner(enc, view, { desktop = false, screen = "fleet" } = {}) {
     if (desktop || screen === "overlords" || !enc || typeof enc !== "object" || enc.state === "required") return null;
-    const go = { href: "#settings" };
+    const go = { href: "#settings/account" };
     if (enc.state !== "on") return { ...go, title: "Your data isn't encrypted yet", detail: "Set it up once; it takes a minute with your computer at hand.", action: "Set up encryption" };
     if (view?.on && !view.holdsKey) return { ...go, title: "This phone is waiting for its encryption key", detail: "Until it has the key, it can't open what your workshops encrypt.", action: "Continue" };
     // A workshop that just finished is active here a moment before the hub sees its first sealed record.

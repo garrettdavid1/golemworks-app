@@ -23,6 +23,7 @@
   --unknown: #b48ef0;
   --waiting: #4fc1c1;
   --queued: #e39b5b;
+  --ask: #fde047;
   --bubble-me: color-mix(in srgb, var(--accent) 22%, var(--panel));
   --backdrop: rgb(3 6 16 / 0.6);
   --font: "Karla", -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -35,7 +36,7 @@
     --bg: #eef1f8; --panel: #ffffff; --panel-raised: #e6eaf5; --border: #c9d1e4; --text: #0e1836; --muted: #4a5675;
     --accent: #0a7346; --accent-text: #ffffff; --accent-glow: rgb(10 115 70 / 0.22); --working: #1f5fd1; --idle: #5c6884;
     --blocked: #bb3329; --blocked-text: #ffffff; --done: #437011; --stale: #a76a00; --exited: #5d677e; --unknown: #7146c4;
-    --waiting: #0d7777; --queued: #9a5310; --backdrop: rgb(14 24 54 / 0.35);
+    --waiting: #0d7777; --queued: #9a5310; --ask: #6f5a00; --backdrop: rgb(14 24 54 / 0.35);
     --bubble-me: color-mix(in srgb, var(--accent) 10%, var(--panel));
   }
 }
@@ -45,7 +46,7 @@
   --bg: #eef1f8; --panel: #ffffff; --panel-raised: #e6eaf5; --border: #c9d1e4; --text: #0e1836; --muted: #4a5675;
   --accent: #0a7346; --accent-text: #ffffff; --accent-glow: rgb(10 115 70 / 0.22); --working: #1f5fd1; --idle: #5c6884;
   --blocked: #bb3329; --blocked-text: #ffffff; --done: #437011; --stale: #a76a00; --exited: #5d677e; --unknown: #7146c4;
-  --waiting: #0d7777; --queued: #9a5310; --backdrop: rgb(14 24 54 / 0.35);
+  --waiting: #0d7777; --queued: #9a5310; --ask: #6f5a00; --backdrop: rgb(14 24 54 / 0.35);
 }
 
 * { box-sizing: border-box; }
@@ -77,6 +78,8 @@ select { background: var(--panel-raised); border: 1px solid var(--border); borde
 }
 .brand-mark { width: 28px; height: 28px; border-radius: 7px; filter: drop-shadow(0 0 6px var(--accent-glow)); }
 .top h1 { flex: 1; margin: 0; font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.brand-mark[hidden], .back[hidden] { display: none; }
+.back { flex: none; width: 44px; min-height: 28px; margin: -8px -8px -8px -10px; padding: 0 0 4px; background: none; border: 0; color: var(--accent); font-size: 32px; line-height: 1; }
 .conn { font-size: 12px; color: var(--muted); }
 .conn[data-state="error"] { color: var(--stale); }
 main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: 12px 16px 24px; outline: none; }
@@ -108,6 +111,12 @@ h2.group .where { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .row > .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .note { font-size: 13px; color: var(--muted); }
 .encryption-state { margin: 0; }
+.settings-pages { padding-top: 0; padding-bottom: 0; }
+.settings-pages a { display: flex; align-items: center; gap: 10px; min-height: 52px; color: var(--text); text-decoration: none; font-weight: 600; -webkit-tap-highlight-color: transparent; }
+.settings-pages a + a { border-top: 1px solid var(--border); }
+.settings-pages .grow { flex: 1; }
+.settings-pages .chevron { color: var(--muted); font-size: 22px; }
+.needs-mark { color: var(--blocked); font-size: 13px; }
 /* The banner while anything is unencrypted (public/encryption-guide.js), between the header and the screen. */
 .encryption-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; background: color-mix(in srgb, var(--stale) 14%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--stale) 45%, var(--border)); }
 .encryption-banner[hidden] { display: none; }
@@ -517,6 +526,25 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble.typing span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes chat-typing { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .bubble.typing span { animation: none; opacity: 0.6; } }
+.chat-command { font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.output { background: transparent; border-style: dashed; }
+.chat-output { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A question asked of the operator, as the desktop's Chat draws it: a yellow card across the column, not a side's bubble. */
+.bubble.ask { align-self: stretch; flex: none; max-width: none; margin: 10px 0 6px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ask) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--ask) 55%, var(--panel)); }
+.bubble.ask[data-state="open"] { border-style: dashed; }
+.chat-ask-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.chat-ask-tag { font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ask); }
+.chat-ask-state[data-state="open"] { color: var(--ask); font-weight: 700; }
+.chat-ask-head time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.chat-ask-question + .chat-ask-question { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--ask) 30%, var(--panel)); }
+.chat-ask-header { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.chat-ask-options { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat-ask-option { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 6px; align-items: baseline; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); font-size: 14px; }
+.chat-ask-option.picked { border-color: var(--ask); background: color-mix(in srgb, var(--ask) 14%, var(--panel)); font-weight: 600; }
+.chat-ask-mark { color: var(--ask); font-weight: 700; }
+.chat-ask-recommended { grid-column: 2; justify-self: start; padding: 0 6px; border-radius: 999px; border: 1px solid var(--ask); color: var(--ask); font-size: 11px; font-weight: 700; }
+.chat-ask-description { grid-column: 2; color: var(--muted); font-size: 13px; font-weight: 400; }
+.chat-ask-answer, .chat-ask-notes { margin-top: 6px; font-size: 14px; white-space: pre-wrap; }
 /* A system notice: a compact gray line from neither side, told apart from every bubble. */
 .chat-notice { align-self: center; display: flex; align-items: center; gap: 7px; max-width: 90%; min-width: 0; margin-top: 8px; padding: 3px 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 14%, var(--bg)); color: var(--muted); font-size: 12px; line-height: 1.4; user-select: text; }
 .chat-notice-label { min-width: 0; overflow-wrap: anywhere; }
@@ -612,7 +640,7 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 /* Keyboard open: the sheet fills what it leaves, and the row sits on it (the keyboard covers the home indicator). */
 .sheet.keyboard > .chat-sheet { height: calc(100% - 8px); max-height: none; padding-bottom: 8px; border-radius: 12px 12px 0 0; }
 
-/* Settings > This device > Voice: a long voice name never squeezes the label away. */
+/* Settings > Voice: a long voice name never squeezes the label away. */
 .voice-label { flex: none !important; }
 .voice-pick { flex: 1; min-width: 0; max-width: 70%; }
 .voice-log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; user-select: text; }

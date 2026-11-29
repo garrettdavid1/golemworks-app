@@ -88,7 +88,7 @@
       const from = E.checkRotationProof(before, proofs?.[newest], { accountId: state.accountId, epoch });
       const adk = E.openBoxedAccountKey(raw(boxed), from, keys.device, { epoch });
       const held = keys.accountKeys[epoch];
-      if (held && b64(held) !== b64(adk)) throw new Error(`two different account keys arrived for epoch ${epoch}: a removed device may be acting through the hub; use Settings > Your devices > Lost all your devices?`);
+      if (held && b64(held) !== b64(adk)) throw new Error(`two different account keys arrived for epoch ${epoch}: a removed device may be acting through the hub; use Settings > Account > Lost all your devices?`);
       if (!held) {
         keys.accountKeys = { ...keys.accountKeys, [epoch]: adk };
         await store.save(keys);
@@ -100,13 +100,13 @@
     async function rotate() {
       // Above the hub's epoch and every key held here: a hub that reports a lower one cannot make this phone overwrite a key it holds.
       const epoch = Math.max(state.epoch || 0, newestKey()?.epoch || 0) + 1;
-      if (epoch !== (state.epoch || 0) + 1) throw new Error(`the hub says the account key is epoch ${state.epoch}, but this device holds a newer one; use Settings > Your devices > Lost all your devices?`);
+      if (epoch !== (state.epoch || 0) + 1) throw new Error(`the hub says the account key is epoch ${state.epoch}, but this device holds a newer one; use Settings > Account > Lost all your devices?`);
       const adk = E.newAccountKey();
       const boxes = {};
       for (const device of others().filter((d) => d.state === "active")) {
         // A proof under each epoch the device may hold: the one the hub recorded, and any newer one it opened but the hub has not recorded.
         const held = Object.keys(keys.accountKeys).map(Number).filter((n) => n >= (device.epoch || 0) && n < epoch);
-        if (!held.length) throw new Error(`"${device.name}" holds an account key this device does not have (epoch ${device.epoch}); open Mobile on another of your devices to finish, or use Settings > Your devices > Lost all your devices?`);
+        if (!held.length) throw new Error(`"${device.name}" holds an account key this device does not have (epoch ${device.epoch}); open Mobile on another of your devices to finish, or use Settings > Account > Lost all your devices?`);
         boxes[device.id] = {
           boxed: b64(E.boxAccountKey(adk, raw(device.publicKey), keys.device, { epoch })),
           proofs: Object.fromEntries(held.map((heldEpoch) => [heldEpoch, E.rotationProof(keys.accountKeys[heldEpoch], { accountId: state.accountId, heldEpoch, epoch, from: keys.device.publicKey })])),

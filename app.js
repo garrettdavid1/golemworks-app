@@ -62,6 +62,7 @@
   let focus = null; // { key, sheet } from a push's link: the golem card to bring into view, or its sheet to open
   let bannerLater = false; // the encryption banner's Later: hidden until the page reloads
   let toEncryption = false; // the banner's button: Settings opens at Encryption with the current step's sheet
+  let settingsPage = ""; // the open Settings page on the phone (#settings/<id>), empty on the list
   const filters = { workshop: "", workspace: "" };
   const drafts = new Map(); // ask key -> { text, option }: survives the 10-second re-render
   const sending = new Set(); // ask keys with an answer in flight
@@ -665,7 +666,10 @@
       if (a.dataset.screen === screen) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }
-    title.textContent = DESKTOP ? "Account" : { fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you" }[screen];
+    const page = screen === "overlords" ? SETTINGS_PAGES.find((p) => p.id === settingsPage) : null;
+    title.textContent = DESKTOP ? "Account" : page?.name || { fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you" }[screen];
+    document.getElementById("back").hidden = !page;
+    document.querySelector(".brand-mark").hidden = Boolean(page);
     const view = { fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView }[screen]();
     main.replaceChildren(...[].concat(view));
     // Cards scrolled out of view stand still, as on the desktop.
@@ -677,7 +681,7 @@
 
   /** The banner while anything is unencrypted (public/encryption-guide.js): its button opens Settings at Encryption; Later hides it until the page reloads. */
   function showBanner() {
-    const said = !bannerLater && typeof EncryptionGuide !== "undefined" ? EncryptionGuide.banner(feed?.encryption, enroll?.view(), { desktop: DESKTOP, screen }) : null;
+    const said = !bannerLater && typeof EncryptionGuide !== "undefined" ? EncryptionGuide.banner(feed?.encryption, enroll?.view(), { desktop: DESKTOP, screen: screen === "overlords" && !settingsPage ? "settings" : screen }) : null;
     const key = said ? `${said.title}|${said.action}` : "";
     bannerNode.hidden = !said;
     // Rebuilt only when it says something new, so a poll never swaps a button under a finger.
@@ -1138,7 +1142,7 @@
   };
   snap("page load");
   voices?.addEventListener?.("voiceschanged", () => snap("voiceschanged"));
-  // This phone's choice (Settings > This device > Voice); empty is iPhone default, which sets no voice: iOS speaks with its Spoken Content voice, downloaded ones included. A later "voice source" (phone or ElevenLabs, G-172) slots in at readAloud.
+  // This phone's choice (Settings > Voice); empty is iPhone default, which sets no voice: iOS speaks with its Spoken Content voice, downloaded ones included. A later "voice source" (phone or ElevenLabs, G-172) slots in at readAloud.
   const VOICE_KEY = "gwh-voice";
   const savedVoice = () => {
     try {
@@ -1279,7 +1283,7 @@
     const workspaces = [...new Set(feed.workshops.flatMap((w) => w.golems.map((g) => g.workspace)).filter(Boolean))].sort();
     if (filters.workspace && !workspaces.includes(filters.workspace)) filters.workspace = "";
     const bar = h("div", { class: "filters" }, [select("Workshop", "workshop", feed.workshops.map((w) => [w.id, w.name])), select("Workspace", "workspace", workspaces.map((s) => [s, s]))]);
-    if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No workshops yet"), "Pair your desktop app from Settings, then its golems show here."]);
+    if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No workshops yet"), "Pair your desktop app from Settings > Mobile, then its golems show here."]);
     // The overlords lead, in rank order and whatever the filters, each with what it asks David and the controls on its card.
     const rows = overlordRows();
     const asking = needCount();
@@ -1862,22 +1866,59 @@
   const noticeNode = (b) =>
     h("div", { class: "chat-notice", "data-state": b.state, "data-event": b.event }, [h("span", { class: "chat-notice-icon", "aria-hidden": "true" }), h("span", { class: "chat-notice-label" }, b.label), h("time", { datetime: b.at }, clockTime(b.at))]);
 
+  const ASK_STATE = { open: "Waiting for your answer", answered: "Answered", dismissed: "Not answered" };
+
+  /** A question asked of him, as the desktop's Chat draws it: its options (the recommended one marked), then the pick and notes, or Waiting while open. */
+  function askNode(b) {
+    return h("div", { class: "bubble ask", "data-state": b.state }, [
+      h("div", { class: "chat-ask-head" }, [h("span", { class: "chat-ask-tag" }, "Question"), h("span", { class: "chat-ask-state", "data-state": b.state }, ASK_STATE[b.state]), h("time", { datetime: b.at }, clockTime(b.at))]),
+      ...b.questions.map((q) => {
+        const options = Array.isArray(q.options) ? q.options : [];
+        const answer = String(q.answer ?? "");
+        const chosen = new Set(answer.split(/,\s*/).filter(Boolean));
+        const picked = (label) => chosen.has(label) || answer === label;
+        const other = answer && !options.some((o) => picked(o.label)) ? answer : null;
+        return h("div", { class: "chat-ask-question" }, [
+          q.header ? h("div", { class: "chat-ask-header" }, q.header) : null,
+          bubbleText(String(q.question ?? "")),
+          h("ul", { class: "chat-ask-options" }, options.map((o) =>
+            h("li", { class: `chat-ask-option${picked(o.label) ? " picked" : ""}${o.recommended ? " recommended" : ""}` }, [
+              h("span", { class: "chat-ask-mark", "aria-hidden": "true" }, picked(o.label) ? "✓" : ""),
+              h("span", { class: "chat-ask-label" }, [picked(o.label) ? h("span", { class: "sr-only" }, "Picked: ") : null, String(o.label).replace(/\s*\(Recommended\)\s*/i, " ").trim()]),
+              o.recommended ? h("span", { class: "chat-ask-recommended" }, "Recommended") : null,
+              o.description ? h("span", { class: "chat-ask-description" }, o.description) : null,
+            ]))),
+          other ? h("div", { class: "chat-ask-answer" }, [h("b", {}, "Your answer:"), ` ${other}`]) : null,
+          q.notes ? h("div", { class: "chat-ask-notes" }, [h("b", {}, "Your notes:"), ` ${q.notes}`]) : null,
+        ]);
+      }),
+    ]);
+  }
+
+  const tookWords = (ms) => {
+    const s = Math.round(ms / 1000);
+    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+  };
+
   function bubbleNode(b, name, replied = new Set(), voiceFrom = null) {
     if (b.kind === "notice") return noticeNode(b);
+    if (b.kind === "ask") return askNode(b);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
     if (b.side === "me") {
       if (b.from === "desktop") meta.unshift(h("span", {}, "Desktop"));
       meta.push(h("span", { class: "bubble-state", "data-state": b.state }, BUBBLE_STATE[b.state] || b.state));
-    }
+    } else if (b.took) meta.push(h("span", { class: "bubble-took" }, tookWords(b.took)));
+    const output = b.kind === "output";
     const target = b.replyTo || (b.said?.id && !replied.has(b.said.id) ? b.said.id : null);
-    return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target }, [
-      h("span", { class: "sr-only" }, b.side === "me" ? "You:" : `${name}:`),
+    return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target }, [
+      h("span", { class: "sr-only" }, b.side === "me" ? "You:" : output ? "Command output:" : `${name}:`),
       b.kind === "note" ? h("div", { class: "bubble-tag" }, `Note from ${name}`) : null,
       b.answer ? h("div", { class: "bubble-tag" }, "Your answer") : null,
       // A photo this phone kept shows as its thumbnail; a file sent from another device, by name.
       b.files ? h("div", { class: "bubble-files" }, sentFiles({ id: b.said?.id ?? "feed", files: b.files })) : null,
-      b.text.trim() ? bubbleText(b.text) : null,
-      b.side !== "them" ? null : voiceFrom && b.seq ? playControls(voiceFrom, b.seq, name) : readControls(`chat:${b.at}|${b.text.length}`, b.text, name),
+      !b.text.trim() ? null : output ? h("pre", { class: "chat-output" }, b.text) : b.command ? h("code", { class: "chat-command" }, b.text) : bubbleText(b.text),
+      // A command's printed text has no Listen row.
+      output ? null : b.side !== "them" ? null : voiceFrom && b.seq ? playControls(voiceFrom, b.seq, name) : readControls(`chat:${b.at}|${b.text.length}`, b.text, name),
       h("div", { class: "bubble-meta" }, meta),
       b.side === "me" && b.state === "queued" && b.said?.delivery === "queued" ? h("div", { class: "bubble-held" }, QUEUED_NOTE) : null,
       b.state === "failed" ? h("div", { class: "bubble-held failed" }, [h("span", {}, failedNote(b.said.error)), h("div", { class: "send-actions" }, saidActions(b.said))]) : null,
@@ -2408,29 +2449,64 @@
     if (typeof SheetDrag !== "undefined") SheetDrag.attach({ body, handles: [body.querySelector(".sheet-head")], onClose: closeSheet, reducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
   }
 
-  /** The Settings screen (#settings, or the older #overlords): Encryption first, where people look for it, then the overlords' rank and the rest. */
+  /** Mobile's Settings pages, named and ordered as the desktop's (#settings/<id>), each with the groups it holds. */
+  const SETTINGS_PAGES = [
+    { id: "general", name: "General", parts: ["general"] },
+    { id: "overlord", name: "Overlord", parts: ["overlords", "link"] },
+    { id: "mobile", name: "Mobile", parts: ["workshops", "install"] },
+    { id: "voice", name: "Voice", parts: ["voice"] },
+    { id: "account", name: "Account", parts: ["encryption", "device", "approvals", "services", "accounts"] },
+    { id: "changelog", name: "Changelog", parts: ["changelog"] },
+  ];
+
+  /** One group of Settings: its heading and panels, or nothing when it does not apply. */
+  function settingsPart(part) {
+    const group = (name, ...nodes) => [h("h2", { class: "group" }, name), ...nodes];
+    if (part === "encryption") {
+      const encryption = encryptionPanel();
+      // A required account never sees encryption by name: its group is the devices list (README "Encryption devices").
+      return encryption ? [h("h2", { class: "group", id: "encryption" }, feed.encryption?.state === "required" ? "Your devices" : "Encryption"), encryption] : [];
+    }
+    if (part === "general") return [h("div", { class: "panel stack" }, [h("div", { "data-tour": "notifications" }, [pushRow()]), themeRow()])];
+    if (part === "overlords") {
+      if (!feed.workshops.length) return group("Overlords", h("p", { class: "note" }, DESKTOP ? "No overlords yet: pair a workshop below." : "No overlords yet: pair a workshop under Settings > Mobile."));
+      return group("Overlords", h("p", { class: "note" }, "Drag to rank: rank orders the overlords at the top of Fleet. Only an overlord needing you sends a notification; a golem's need goes to its overlord."), rankList());
+    }
+    if (part === "workshops") return group("Workshops", workshopsPanel());
+    // The phone shows a computer how to install Golemworks; the desktop app is installed already.
+    if (part === "install") return !DESKTOP && (downloads?.installable.windows || downloads?.installable.mac) ? [h("h2", { class: "group", id: "install", "data-tour": "install" }, "Install on a computer"), installPanel()] : [];
+    if (part === "link") return link && link.workshops.length > 1 ? group("Workshop link", linkPanel()) : [];
+    if (part === "voice") return voices ? [h("div", { class: "panel stack" }, [voiceRow()])] : [];
+    if (part === "device") return group(DESKTOP ? "Passkeys" : "This device", phonePanel());
+    if (part === "approvals") return group(DESKTOP ? "Approvals and security changes" : "Approvals from Mobile", approvalsPanel());
+    if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
+    if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
+    const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
+    return DESKTOP ? group("Changelog", changes) : [changes];
+  }
+
+  /** The list of pages (#settings); Account is marked while a device or a passkey waits on an answer there. */
+  function settingsList() {
+    const waiting = Boolean(enroll?.view()?.next || passkeys?.some((p) => p.pending));
+    return h("nav", { class: "panel settings-pages", "aria-label": "Settings pages" }, SETTINGS_PAGES.filter((p) => p.id !== "voice" || voices).map((p) => h("a", { href: `#settings/${p.id}`, "data-tour": `settings-${p.id}` }, [
+      h("span", { class: "grow" }, p.name),
+      p.id === "account" && waiting ? h("span", { class: "needs-mark" }, "Needs you") : null,
+      h("span", { class: "chevron", "aria-hidden": "true" }, "›"),
+    ])));
+  }
+
+  /** The Settings screen (#settings, or the older #overlords): the phone's list of pages or the open page; the desktop app's Account view is one page, Encryption first. */
   function overlordsView() {
     if (!feed) return loading();
-    const out = [];
-    const encryption = encryptionPanel();
-    // A required account never sees encryption by name: its group is the devices list (README "Encryption devices").
-    if (encryption) out.push(h("h2", { class: "group", id: "encryption" }, feed.encryption?.state === "required" ? "Your devices" : "Encryption"), encryption);
-    out.push(h("h2", { class: "group" }, "Overlords"));
-    if (!feed.workshops.length) out.push(h("p", { class: "note" }, "No overlords yet: pair a workshop below."));
-    else {
-      out.push(h("p", { class: "note" }, "Drag to rank: rank orders the overlords at the top of Fleet. Only an overlord needing you sends a notification; a golem's need goes to its overlord."));
-      out.push(rankList());
-    }
-    out.push(h("h2", { class: "group" }, "Workshops"), workshopsPanel());
-    // The phone shows a computer how to install Golemworks; the desktop app is installed already.
-    if (!DESKTOP && (downloads?.installable.windows || downloads?.installable.mac)) out.push(h("h2", { class: "group", id: "install" }, "Install on a computer"), installPanel());
-    if (link && link.workshops.length > 1) out.push(h("h2", { class: "group" }, "Workshop link"), linkPanel());
-    if (services?.length) out.push(h("h2", { class: "group" }, "Services"), servicesPanel());
-    if (operator) out.push(h("h2", { class: "group" }, "Accounts"), accountsPanel());
-    out.push(h("h2", { class: "group" }, DESKTOP ? "Passkeys" : "This device"), phonePanel());
-    out.push(h("h2", { class: "group" }, DESKTOP ? "Approvals and security changes" : "Approvals from Mobile"), approvalsPanel());
-    out.push(h("h2", { class: "group" }, "Changelog"), h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]));
-    return out;
+    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "changelog"].flatMap(settingsPart);
+    const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
+    return page ? page.parts.flatMap(settingsPart) : [settingsList()];
+  }
+
+  /** The header's back arrow on a Settings page: the history entry behind it when that is the list, else the list in its place. */
+  function backToSettings() {
+    if (history.state?.underList) history.back();
+    else location.replace("#settings");
   }
 
   /** Every approval, gate decision, Resume and Unpause sent from a phone in the last 7 days: when, what, from where. */
@@ -2525,7 +2601,7 @@
         h("div", { class: "note" }, `${HUB || location.origin} · expires ${new Date(pairing.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, works once`),
       );
     } else {
-      panel.append(h("button", { type: "button", class: "primary", onclick: newCode }, "Pair a workshop"));
+      panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", onclick: newCode }, "Pair a workshop"));
     }
     if (workshops?.length) {
       panel.append(h("ul", { class: "list" }, workshops.map((w) => {
@@ -2911,14 +2987,16 @@
     ]);
   }
 
-  function phonePanel() {
-    const panel = h("div", { class: "panel stack" });
-    // Notifications are the phone's; the desktop app shows its own.
-    if (!DESKTOP) panel.append(pushRow());
+  function themeRow() {
     const theme = h("select", { "aria-label": "Theme", onchange: (e) => setTheme(e.target.value) }, [h("option", { value: "" }, "System"), h("option", { value: "light" }, "Light"), h("option", { value: "dark" }, "Dark")]);
     theme.value = document.documentElement.dataset.theme || "";
-    panel.append(h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Theme")]), theme]));
-    if (!DESKTOP) panel.append(voiceRow());
+    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Theme")]), theme]);
+  }
+
+  function phonePanel() {
+    const panel = h("div", { class: "panel stack" });
+    // The phone has Theme under General; the desktop app's one page keeps it here.
+    if (DESKTOP) panel.append(themeRow());
     if (passkeys) {
       const signing = passkeys.filter((p) => !p.pending).length;
       panel.append(h("ul", { class: "list" }, passkeys.map((p) => h("li", {}, [
@@ -3192,7 +3270,7 @@
       if (grant) {
         // ?surface=desktop stays: a reload must still be the desktop's page.
         // A new account has no workshop yet: it lands where its install command is shown (README "Downloads").
-        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#overlords" : "#fleet"}`);
+        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#settings/mobile" : "#fleet"}`);
         await start();
         return toast(grant.signup ? "Your account is ready. Install Golemworks on your computer next." : "Passkey added.");
       }
@@ -3221,6 +3299,8 @@
   function signInView() {
     tabs.hidden = true;
     title.textContent = "Golemworks";
+    document.getElementById("back").hidden = true;
+    document.querySelector(".brand-mark").hidden = false;
     const grant = linkGrant();
     const button = grant
       ? h("button", { type: "button", class: "primary", onclick: () => registerPasskey(grant) }, grant.signup ? "Create my account" : DESKTOP ? "Create a passkey for this computer" : "Create a passkey for this device")
@@ -3251,7 +3331,7 @@
       main.querySelector(".signin").replaceChildren(
         h("h2", {}, "Approve in Mobile"),
         h("div", { class: "code", "aria-label": `Code ${code.split("").join(" ")}` }, code),
-        h("p", {}, `In Mobile: Settings > This device, approve the passkey with this code (until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}). Then sign in here.`),
+        h("p", {}, `In Mobile: Settings > Account, approve the passkey with this code (until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}). Then sign in here.`),
         h("button", { type: "button", class: "primary", onclick: signIn }, "Sign in with passkey"),
         h("p", { class: "error", role: "status" }),
       );
@@ -3737,9 +3817,15 @@
   function route() {
     stopReading();
     const hash = location.hash.replace(/^#/, "");
-    const name = hash.split(/[?&=]/)[0];
+    const path = hash.split(/[?&=]/)[0];
+    const [name, sub] = path.split("/");
+    const fromList = screen === "overlords" && !settingsPage;
+    const was = settingsPage;
     screen = screenOf(name);
-    const params = new URLSearchParams(hash.slice(name.length).replace(/^[?&]/, ""));
+    settingsPage = !DESKTOP && screen === "overlords" && SETTINGS_PAGES.some((p) => p.id === sub) ? sub : "";
+    // Marked on the entry itself the first time it shows, so a reload or a later return never changes what is behind it.
+    if (settingsPage && !history.state) history.replaceState({ underList: fromList }, "");
+    const params = new URLSearchParams(hash.slice(path.length).replace(/^[?&]/, ""));
     if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said") };
     closeSheet();
     if (screen === "overlords") refreshLists().then(render);
@@ -3747,11 +3833,13 @@
     if (screen === "tasks") loadTasks();
     if (screen === "waiting") loadWaiting();
     render();
+    if (settingsPage !== was) main.scrollTop = 0;
     main.focus({ preventScroll: true });
     if (toEncryption && screen === "overlords") {
       main.querySelector("#encryption")?.scrollIntoView({ block: "start" });
-      enroll?.reopen();
     }
+    // A device waiting to be approved shows its sheet again on Account, where the list says Needs you.
+    if (toEncryption || (settingsPage === "account" && was !== "account" && enroll?.view()?.next)) enroll?.reopen();
     toEncryption = false;
   }
 
@@ -3828,6 +3916,7 @@
 
   // Signed out, an invite or setup link arriving in the address offers its passkey at once.
   window.addEventListener("hashchange", () => (me?.signedIn ? route() : linkGrant() && signInView()));
+  document.getElementById("back").addEventListener("click", backToSettings);
   navigator.serviceWorker?.addEventListener("message", (event) => {
     if (event.data?.type !== "open" || typeof event.data.url !== "string") return;
     const hash = new URL(event.data.url, location.href).hash;

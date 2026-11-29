@@ -110,6 +110,19 @@
     const merged = [...byTime(Array.isArray(entries) ? entries : [], extra.filter((e) => !queuedIds.has(e.replyTo))), ...(Array.isArray(waiting) ? waiting : []), ...late];
     // A turn's done line draws nothing in a chat: the reply above it already ended the turn.
     for (const entry of merged) {
+      // A turn's end puts its time on the reply that ended it ("31s" in its meta line), as the desktop shows it.
+      if (entry.kind === "done" && prev?.kind === "orchestrator" && Number(entry.ms) > 0) prev.took = Number(entry.ms);
+      // A turn ended: the next reply is another turn, never joined to this one's bubbles.
+      if (entry.kind === "done") prev = null;
+      // An AskUserQuestion card, from neither side.
+      if (entry.kind === "ask") {
+        if (!count(entry.questions)) continue;
+        const label = dayOf(entry.at);
+        if (label !== day) (out.push({ day: label }), (day = label));
+        out.push({ side: "center", kind: "ask", at: entry.at, id: entry.id, questions: entry.questions, state: entry.open ? "open" : entry.dismissed ? "dismissed" : "answered", first: true, last: true });
+        prev = null;
+        continue;
+      }
       // A machine event: a gray line of its own, from no side.
       if (entry.kind === "notice") {
         const label = dayOf(entry.at);
@@ -118,7 +131,8 @@
         prev = null;
         continue;
       }
-      if (!["you", "orchestrator", "note"].includes(entry.kind) || (!String(entry.text ?? "").trim() && !count(entry.files) && !count(entry.said?.files))) continue;
+      // output: a command's printed text.
+      if (!["you", "orchestrator", "note", "output"].includes(entry.kind) || (!String(entry.text ?? "").trim() && !count(entry.files) && !count(entry.said?.files))) continue;
       const label = dayOf(entry.at);
       if (label !== day) {
         out.push({ day: label });
@@ -132,13 +146,16 @@
       if (side === "me") {
         bubble.state = entry.failed ? "failed" : entry.queued || entry.pending ? "queued" : entry.unconfirmed ? "unconfirmed" : "sent";
         bubble.from = entry.via === "mobile" ? "mobile" : "desktop";
+        if (entry.command) bubble.command = true;
         if (entry.answer) bubble.answer = true;
         const said = entry.said || sent.get(entry.seq);
         if (said) bubble.said = said;
         const files = count(said?.files) ? said.files : entry.files;
         if (count(files)) bubble.files = files;
       } else if (entry.replyTo) bubble.replyTo = entry.replyTo;
-      if (prev && prev.side === side && prev.kind === bubble.kind && Date.parse(bubble.at) - Date.parse(prev.at) < GROUP_MS) {
+      // The final reply of a turn a golem started is a turn of its own: it stands alone.
+      if (entry.golemTurn) bubble.golemTurn = true;
+      if (prev && prev.side === side && prev.kind === bubble.kind && !bubble.golemTurn && !prev.golemTurn && Date.parse(bubble.at) - Date.parse(prev.at) < GROUP_MS) {
         prev.last = false;
         bubble.first = false;
       }

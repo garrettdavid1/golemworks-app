@@ -1,5 +1,5 @@
 "use strict";
-// Before first paint: the desktop app's theme (?theme=, Settings > Account), else one chosen on this phone (This phone > Theme), else the system's.
+// Before first paint: the desktop app's theme (?theme=, Settings > Account), else one chosen on this phone (Settings > General > Theme), else the system's.
 (() => {
   let theme = new URLSearchParams(location.search).get("theme");
   try {

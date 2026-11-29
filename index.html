@@ -17,14 +17,15 @@
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
   <link rel="stylesheet" href="/vendor/golemworks/golem-art/golem-art.css" integrity="sha384-64Uh0UYnV8BpfgNXRTqHGofxVbGXR6Po5KrENeiGNqVrVoTd5r1S1PWIbYRO70lF" />
-  <link rel="stylesheet" href="/style.css" integrity="sha384-yLU8cQ2wfojTYmSFFmMQDvMRFjWu3beS1x466Ew84WlD/4gAO9gIH1pzVhEaTQxI" />
+  <link rel="stylesheet" href="/style.css" integrity="sha384-VTnyNKyyGcb1BhzdgwW7V/gVvXAJWKufd/U37WsYtv6n5iI9pkKoCTLT8o09rT8S" />
   <link rel="stylesheet" href="/vendor/golemworks/golems.css" integrity="sha384-oTP6Q4etdxyW/XV95UfUOij+XowAAYjmKkxG4ZoEIa5gSXV3HFqkIV10YNYvWvFd" />
   <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-NTWFrmn3PthS0WBWVCKY3YLIHtvWJ/hMn/WIHdk6/9lXztb9cQa3KXoY3WQNgCe7" />
-  <script src="/theme.js" integrity="sha384-7GdY+dgO+mVUY55uWrxnNiasgn3khLM4iiw7WjZzbzL7xVCXc6S2EGsdyUydWJci"></script>
+  <script src="/theme.js" integrity="sha384-pJVKV8WIdeu+3SbskQZoixL1TeoRRHw0cNdzFIUjge2vN0R20EVqVw3Ds7cDnpVL"></script>
 </head>
 <body>
   <div id="app">
     <header class="top">
+      <button id="back" class="back" type="button" aria-label="Back to Settings" hidden>‹</button>
       <img class="brand-mark" src="/icons/icon-192.png" alt="" width="28" height="28" />
       <h1 id="title">Golemworks</h1>
       <span id="conn" class="conn" role="status"></span>
@@ -53,7 +54,7 @@
   <script src="/speech.js" integrity="sha384-JLOWMM+IuflQisE+VoteoNbFpXeJYlOEf/lW1+YrwCuRrGMAq5fF1VkwYqSTvUT6"></script>
   <script src="/thread.js" integrity="sha384-iyz6s594A44MDP1ecVHWlMo1xp86Xa/8+C5cL5tYIG2Nq6fZ4trgjfZPGRl0tfCi"></script>
   <script src="/voice-play.js" integrity="sha384-qZ1PMmStjtq7pwzGOiCaX3QTHMTYxh3MH8Warm5ir8xrRfcZxRQ2v107SAqv1mcW"></script>
-  <script src="/quiet-chat.js" integrity="sha384-l4hViftt4TJ6SsQaTtvHHrJ87EzI4nRf+yyK98qKaIwre0jfJoB50UQyFTFYx1b0"></script>
+  <script src="/quiet-chat.js" integrity="sha384-fKATxkfdBAT3xP9LsdKBtRutO7Td0dzQYAWheRQ+GEQ8HkeT2Qcf3Sql8WdhaMR8"></script>
   <script src="/ask-first.js" integrity="sha384-sCH/wo60aJBzNGluAT40WoJ1r+CMjAGtx0fCswxqPe4DAbt8C92ISc6ZyFBtLu8b"></script>
   <script src="/ask-context.js" integrity="sha384-GYsAHtpsh4Dmdq+n3YN4w5l3QJsoKMleG26SUvc9/1Va2+fVdxUmXEMbk3+d/7J6"></script>
   <script src="/slash-commands.js" integrity="sha384-uPtSgcsSWE6+IqWjgKnRQ4qg51M8/LA6ZIMYrp3EfTqFy+uyX6VJLQ6yYm9kSWHv"></script>
@@ -63,13 +64,13 @@
   <script src="/task-merge.js" integrity="sha384-lYtR2ZoRHNCO7JrdSprMkVtdrg1mMWudqXTZOcZ11tOOO+GtOqMwo0XQAqCmifqs"></script>
   <script src="/task-reader.js" integrity="sha384-3zuCttYltEbXwaGppIypmIHhzKEpTQT1LsLxVgBoPh6IbYAV+r4dtzVJ9SWZUpLt"></script>
   <script src="/sealed.js" integrity="sha384-npDJBWLkkzpPJRE4UAzfDuntof4Yr5vG8Tcz5Fw8ZOAPOp6yFVxGLM+kqDxIncb1"></script>
-  <script src="/enroll.js" integrity="sha384-54RR7SIwcf8Pn1HVgEb3q469WNIpbfDw6m/a0C2Gh/VXHCoXXExgPldiAq6qIXs7"></script>
-  <script src="/encryption-guide.js" integrity="sha384-F3A2Bm/E+HTMfrND1ido+7nmidAUHZCp5oLOGd2piR/G8CRg9k3QU4+JIIV72MSN"></script>
+  <script src="/enroll.js" integrity="sha384-lOjQGqx8htXPjha84n3xcfB5r9LxGQ38Puwkj49IbSEAc3R/vww3OwDJzCC5L2fS"></script>
+  <script src="/encryption-guide.js" integrity="sha384-OAXJ3I3nmRKeu222CH6jtDwztt5zv2kXZoxtlVgvDKsN4V2HNWi2fClsFwW2ImpL"></script>
   <script src="/acts.js" integrity="sha384-uowGstn5O9RkH2VsIbLBpKEL9egULOpazL9i9DzQeAGOJU6MHxgfq5T/st910y/o"></script>
   <script src="/artifact-search.js" integrity="sha384-0wXSPKbkHeNr3jd6SvmJtZsuN+HUznK7UGRvmc7itsb59Q63A0Tb03BL+dY2qGOL"></script>
   <script src="/artifact-list.js" integrity="sha384-uMDjhteOOmcg9/9ceNjdF3Rl1lrr9gJb6G0WNiKMjE7Y35djtFx4YLOss2qam7tI"></script>
   <script src="/vendor/markdown-it.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
   <script src="/vendor/purify.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx"></script>
-  <script src="/app.js" integrity="sha384-68pOEyPyC44++CkrOslHdOl0LRdmxGyX+kNvMD98JKBmzknh6dLY+1mxVg/RMX/k"></script>
+  <script src="/app.js" integrity="sha384-fTdobMr4NFZnObISOwz3/MJtqY5d2TseQ2m7VInu9Tvij1927E82SBjHL2dEbSL8"></script>
 </body>
 </html>
