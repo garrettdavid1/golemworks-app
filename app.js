@@ -717,18 +717,8 @@
     return withGolem(node, { name: `ask-${paneKey(ask.workshopId, ask.golemId || ask.id)}`, role: golem?.type === "overlord" ? "orchestrator" : undefined, state: ask.kind === "gate" ? "waiting" : "blocked" });
   }
 
-  /** Text with its https links tappable; anything else stays text. */
-  function linked(text) {
-    const out = [];
-    let at = 0;
-    for (const match of String(text || "").matchAll(/https:\/\/[^\s<>"']+/g)) {
-      const url = match[0].replace(/[.,;:!?)\]]+$/, "");
-      out.push(text.slice(at, match.index), h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, url));
-      at = match.index + url.length;
-    }
-    out.push(String(text || "").slice(at));
-    return out.filter((part) => part !== "");
-  }
+  /** Text with its links tappable; anything else stays text. */
+  const linked = (text) => AskContext.linked(h, text);
 
   const where = (ask) => (ask.workspace ? `${ask.workspace} · ` : "");
 
@@ -751,7 +741,7 @@
   function detailBlock(text) {
     const lines = String(text).split("\n");
     const long = lines.length > 6 || text.length > 320;
-    const pre = h("pre", { class: "item-detail" + (long ? " clipped" : "") }, text);
+    const pre = h("pre", { class: "item-detail" + (long ? " clipped" : "") }, linked(text));
     if (!long) return pre;
     const more = h("button", { type: "button", class: "small show-all", onclick: () => {
       const open = pre.classList.toggle("clipped");
@@ -782,7 +772,7 @@
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       ask.context ? h("div", { class: "item-context" }, ["Its status: ", ...linked(ask.context)]) : null,
       answerable ? h("div", { class: "item-does" }, does) : null,
-      ask.why && !ask.answeredAt && !questions ? h("div", { class: "item-why" }, ask.why) : null,
+      ask.why && !ask.answeredAt && !questions ? h("div", { class: "item-why" }, linked(ask.why)) : null,
       answerable ? answerForm(ask, key, context) : ask.options?.length ? h("div", { class: "item-options" }, context.options.map((o) => h("span", { class: "option" }, o.label))) : null,
       ...(answerable ? [] : AskContext.after(h, context)),
       answerable ? null : h("div", { class: "item-foot" }, answerFoot(ask)),
@@ -844,7 +834,7 @@
       h("div", { class: "chat-need-head" }, [h("span", { class: `kind ask${ask.kind === "gate" ? " gate" : ""}` }, ask.answeredAt ? "Answered" : label), h("span", { class: "chat-need-text" }, linked(ask.question)), h("time", { datetime: ask.at }, ago(ask.at))]),
       AskContext.about(h, AskContext.of(ask).about),
       ask.detail ? detailBlock(ask.detail) : null,
-      ask.why && !ask.answeredAt && !AskContext.menu(ask) ? h("div", { class: "chat-need-why" }, ask.why) : null,
+      ask.why && !ask.answeredAt && !AskContext.menu(ask) ? h("div", { class: "chat-need-why" }, linked(ask.why)) : null,
       answerFoot(ask) ? h("div", { class: "item-foot" }, answerFoot(ask)) : null,
       errorSlot(askKeyOf(ask)),
     ]);
@@ -905,7 +895,7 @@
       AskContext.about(h, context.about),
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       h("div", { class: "chat-need-does" }, does),
-      ask.why && !questions ? h("div", { class: "chat-need-why" }, ask.why) : null,
+      ask.why && !questions ? h("div", { class: "chat-need-why" }, linked(ask.why)) : null,
       options,
       ...AskContext.after(h, context),
       AskContext.offers(ask, { answerable: true, sealed: sealedWorkshop(ask.workshopId) }) ? AskContext.bare(h, () => askForContext(ask, g), { busy }) : null,
@@ -921,7 +911,7 @@
   function queueList(queue, shown) {
     return h("details", { class: "ask-queue" }, [
       h("summary", {}, `See all ${queue.length} waiting`),
-      h("ol", {}, queue.map((a) => h("li", { class: `${a.id === shown.id ? "shown" : ""}${a.waitedAt ? " later" : ""}` }, [priorityChip(a.priority), h("strong", {}, a.golem), " ", a.question, a.waitedAt ? h("em", {}, " · put off") : null]))),
+      h("ol", {}, queue.map((a) => h("li", { class: `${a.id === shown.id ? "shown" : ""}${a.waitedAt ? " later" : ""}` }, [priorityChip(a.priority), h("strong", {}, a.golem), " ", ...linked(a.question), a.waitedAt ? h("em", {}, " · put off") : null]))),
     ]);
   }
 
@@ -1886,10 +1876,10 @@
               h("span", { class: "chat-ask-mark", "aria-hidden": "true" }, picked(o.label) ? "✓" : ""),
               h("span", { class: "chat-ask-label" }, [picked(o.label) ? h("span", { class: "sr-only" }, "Picked: ") : null, String(o.label).replace(/\s*\(Recommended\)\s*/i, " ").trim()]),
               o.recommended ? h("span", { class: "chat-ask-recommended" }, "Recommended") : null,
-              o.description ? h("span", { class: "chat-ask-description" }, o.description) : null,
+              o.description ? h("span", { class: "chat-ask-description" }, linked(o.description)) : null,
             ]))),
-          other ? h("div", { class: "chat-ask-answer" }, [h("b", {}, "Your answer:"), ` ${other}`]) : null,
-          q.notes ? h("div", { class: "chat-ask-notes" }, [h("b", {}, "Your notes:"), ` ${q.notes}`]) : null,
+          other ? h("div", { class: "chat-ask-answer" }, [h("b", {}, "Your answer:"), " ", ...linked(other)]) : null,
+          q.notes ? h("div", { class: "chat-ask-notes" }, [h("b", {}, "Your notes:"), " ", ...linked(q.notes)]) : null,
         ]);
       }),
     ]);
@@ -3536,9 +3526,9 @@
     }
     return h("div", { class: `card waiting${item.priority === "urgent" ? " attention" : ""}`, "data-kind": item.kind }, [
       h("div", { class: "card-top" }, [h("span", { class: "card-name" }, item.title), h("span", { class: "tag waiting-kind", "data-kind": item.kind }, KIND_TEXT[item.kind] || item.kind)]),
-      h("div", { class: "waiting-ask" }, item.ask || "needs you"),
-      item.unblocks ? h("div", { class: "card-meta waiting-unblocks" }, item.unblocks) : null,
-      item.detail ? h("div", { class: "waiting-detail" }, item.detail) : null,
+      h("div", { class: "waiting-ask" }, linked(item.ask || "needs you")),
+      item.unblocks ? h("div", { class: "card-meta waiting-unblocks" }, linked(item.unblocks)) : null,
+      item.detail ? h("div", { class: "waiting-detail" }, linked(item.detail)) : null,
       item.url ? h("a", { class: "waiting-link", href: item.url, target: "_blank", rel: "noopener noreferrer" }, "Open the PR") : null,
       meta ? h("div", { class: "card-meta" }, meta) : null,
       actions.length ? h("div", { class: "row waiting-actions" }, actions) : null,

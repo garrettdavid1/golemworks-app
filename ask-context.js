@@ -12,6 +12,30 @@ const AskContext = (() => {
   /** An option's label as shown: without " (Recommended)". */
   const label = (option) => String(option).replace(SUFFIX, "") || String(option);
 
+  /** A matched URL without the punctuation that closes the sentence around it; a closing paren, bracket or brace stays only when the URL opened it. */
+  function trimUrl(raw) {
+    let url = raw;
+    const count = (c) => url.split(c).length - 1;
+    const unopened = () => ["()", "[]", "{}"].some(([open, close]) => url.endsWith(close) && count(close) > count(open));
+    while (/[.,;:!?*|\u2018\u2019\u201c\u201d\u2026\u3001\u3002\uff0c]$/.test(url) || unopened()) url = url.slice(0, -1);
+    return url;
+  }
+
+  /** text as nodes with each http(s) URL a link that opens in a new tab; closing punctuation stays out of it. A tap on it never reaches the option button it may sit in. */
+  function linked(h, text) {
+    const source = String(text ?? "");
+    const out = [];
+    let at = 0;
+    for (const match of source.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
+      const url = trimUrl(match[0]);
+      if (/^https?:\/\/$/i.test(url)) continue;
+      out.push(source.slice(at, match.index), h("a", { href: url, target: "_blank", rel: "noopener noreferrer", onclick: (event) => event.stopPropagation() }, url));
+      at = match.index + url.length;
+    }
+    out.push(source.slice(at));
+    return out.filter((part) => part !== "");
+  }
+
   /** The ask's context checked again here, since a sealed workshop's never passes the hub's check (src/summary.js cleanAsk). */
   function of(ask) {
     const options = Array.isArray(ask?.options) ? ask.options : [];
@@ -37,7 +61,7 @@ const AskContext = (() => {
   function about(h, text) {
     if (!text) return null;
     const long = text.length > LONG;
-    const line = h("p", { class: `ask-about${long ? " clamped" : ""}` }, text);
+    const line = h("p", { class: `ask-about${long ? " clamped" : ""}` }, linked(h, text));
     if (!long) return line;
     const more = h("button", { type: "button", class: "small ask-about-more", "aria-expanded": "false", onclick: () => {
       const open = !line.classList.toggle("clamped");
@@ -54,8 +78,8 @@ const AskContext = (() => {
       class: `option pick${extra ? " has-context" : ""}${row.recommended ? " recommended" : ""}`,
       children: [
         h("span", { class: "option-label" }, [row.label, row.recommended ? h("span", { class: "rec-chip" }, "Recommended") : null]),
-        row.does ? h("span", { class: "option-does" }, row.does) : null,
-        row.cost ? h("span", { class: "option-cost" }, `Cost: ${row.cost}`) : null,
+        row.does ? h("span", { class: "option-does" }, linked(h, row.does)) : null,
+        row.cost ? h("span", { class: "option-cost" }, ["Cost: ", ...linked(h, row.cost)]) : null,
       ].filter(Boolean),
     };
   }
@@ -63,8 +87,8 @@ const AskContext = (() => {
   /** Under the options: why the recommended one, or why there is none. */
   function after(h, view) {
     return [
-      view.why ? h("div", { class: "ask-why" }, `Why I recommend it: ${view.why}`) : null,
-      view.noRecommend ? h("div", { class: "ask-why" }, `No recommendation: ${view.noRecommend}`) : null,
+      view.why ? h("div", { class: "ask-why" }, ["Why I recommend it: ", ...linked(h, view.why)]) : null,
+      view.noRecommend ? h("div", { class: "ask-why" }, ["No recommendation: ", ...linked(h, view.noRecommend)]) : null,
     ].filter(Boolean);
   }
 
@@ -96,21 +120,21 @@ const AskContext = (() => {
     return h("div", { class: "ask-menu" }, questions.map((q, qi) => {
       const chosen = picks?.[qi] || [];
       return h("div", { class: "ask-menu-q", role: q.multiSelect ? "group" : "radiogroup", "aria-label": q.question }, [
-        questions.length > 1 ? h("div", { class: "ask-menu-text" }, q.question) : null,
+        questions.length > 1 ? h("div", { class: "ask-menu-text" }, linked(h, q.question)) : null,
         q.multiSelect ? h("div", { class: "ask-menu-hint" }, "Pick any that apply.") : null,
         h("div", { class: "item-options" }, q.options.map((o, oi) => {
           const recommended = SUFFIX.test(o.label);
           const on = chosen.includes(oi);
           return h("button", { type: "button", class: `option pick has-context${recommended ? " recommended" : ""}`, role: q.multiSelect ? "checkbox" : "radio", "aria-checked": String(on), disabled: busy, "data-q": String(qi), "data-o": String(oi), onclick: () => onTap(qi, oi) }, [
             h("span", { class: "option-label" }, [q.multiSelect ? h("span", { class: "ask-menu-box", "aria-hidden": "true" }, on ? "☑" : "☐") : null, label(o.label), recommended ? h("span", { class: "rec-chip" }, "Recommended") : null]),
-            o.description ? h("span", { class: "option-does" }, o.description) : null,
+            o.description ? h("span", { class: "option-does" }, linked(h, o.description)) : null,
           ]);
         })),
       ]);
     }));
   }
 
-  return { label, of, offers, about, option, after, bare, menu, menuBlock };
+  return { linked, label, of, offers, about, option, after, bare, menu, menuBlock };
 })();
 
 if (typeof module !== "undefined") module.exports = AskContext;

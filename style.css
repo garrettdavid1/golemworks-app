@@ -142,6 +142,7 @@ h2.group .where { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .option { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; color: var(--muted); }
 .item-foot { font-size: 12px; color: var(--muted); }
 .item a, .sheet a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ask-first a, .chat-need a, .card.waiting a:not(.waiting-link), .bubble.ask a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 /* answering: options to pick, a reply box, one Send */
 .answer { display: flex; flex-direction: column; gap: 8px; }
 .option.pick { min-height: 40px; padding: 8px 14px; border-radius: 999px; font-size: 15px; color: var(--text); background: var(--panel-raised); }
