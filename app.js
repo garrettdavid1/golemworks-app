@@ -2520,6 +2520,7 @@
     }
     if (part === "workshops") return group("Workshops", h("div", { "data-tour": "workshops" }, workshopsPanel()));
     // The phone shows a computer how to install Golemworks; the desktop app is installed already.
+    if (part === "install" && !DESKTOP && downloads?.refunded) return [h("h2", { class: "group", id: "install" }, "Install on a computer"), h("div", { class: "panel stack" }, [h("p", { class: "note" }, "This license was refunded, so it installs nothing, pairs no computer and gets no updates.")])];
     if (part === "install") return !DESKTOP && (downloads?.installable.windows || downloads?.installable.mac) ? [h("h2", { class: "group", id: "install", "data-tour": "install" }, "Install on a computer"), installPanel()] : [];
     if (part === "link") return link && link.workshops.length > 1 ? group("Workshop link", linkPanel()) : [];
     if (part === "voice") return voices ? [h("div", { class: "panel stack" }, [voiceRow()])] : [];
@@ -2656,6 +2657,8 @@
         h("div", { class: "code", "aria-label": `Pairing code ${pairing.code.split("").join(" ")}` }, pairing.code),
         h("div", { class: "note" }, `${HUB || location.origin} · expires ${new Date(pairing.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}, works once`),
       );
+    } else if (downloads?.refunded) {
+      panel.append(h("p", { class: "note" }, "This license was refunded, so it pairs no computer."));
     } else {
       panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", onclick: newCode }, "Pair a workshop"));
     }
