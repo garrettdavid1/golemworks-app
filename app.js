@@ -217,6 +217,8 @@
 
   // public/claude-account.js
   const metaLine = (parts, account) => ClaudeAccount.meta(h, parts, account);
+  // A golem's line under its name, ending in the model and effort the desktop Board tags show.
+  const golemMeta = (g) => metaLine([g.workshop, g.workspace, g.flow, g.model === "default" ? "model default" : g.model, g.effort && `effort ${g.effort}`], g.account);
 
   // Sealed records from keyed workshops (public/sealed.js): opened here with this device's keys, never by the hub.
   const sealed = typeof GolemworksSealed !== "undefined" && typeof GolemworksE2E !== "undefined" ? GolemworksSealed.create({ E: GolemworksE2E, loadKeys: () => GolemworksE2E.phoneKeyStore().load(), storage: localStorage }) : null;
@@ -1392,7 +1394,7 @@
         s.onYou ? h("span", { class: "chip-tag on-you" }, "waits on you") : null,
         s.since ? h("span", { class: "standby-since" }, `◷ ${ago(s.since).replace(" ago", "")}`) : null,
       ]),
-      h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account)),
+      h("div", { class: "card-meta" }, golemMeta(g)),
       h("div", { class: "standby-ask" }, s.on || g.status || "No reason given"),
     ]);
   }
@@ -1506,7 +1508,7 @@
     const node = h("article", { class: `card need attention${gate ? " gate" : ""}${g.type === "overlord" ? " overlord orchestrator" : ""}`, "data-state": gate || (paused && !updateFailed && !asks.length) ? "waiting" : "blocked", "data-pane": g.name }, [
       h("button", { type: "button", class: "card-open", "aria-label": `Open ${g.label || g.name}${ClaudeAccount.name(g.account) ? `, ${ClaudeAccount.label(ClaudeAccount.name(g.account))}` : ""}`, onclick: () => openGolem(g) }, [
         h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" && (g.label || g.name) !== "Overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(g.state, g)]),
-        h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account)),
+        h("div", { class: "card-meta" }, golemMeta(g)),
         stepsOf(g),
       ]),
       ...(paused ? [pausedItem(paused)] : []),
@@ -1612,7 +1614,7 @@
       onclick: () => openGolem(g),
     }, [
       h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" && (g.label || g.name) !== "Overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(state, g)]),
-      h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account)),
+      h("div", { class: "card-meta" }, golemMeta(g)),
       stepsOf(g),
       waitLine(g) ? h("div", { class: "card-status" }, waitLine(g)) : need ? h("div", { class: need.david ? "card-attention" : "card-status" }, need.text) : cardLine(g) ? h("div", { class: "card-status" }, cardLine(g)) : null,
     ]);
@@ -2201,7 +2203,7 @@
       h("div", { class: "sheet-head" }, [
         h("div", { class: "sheet-grip", "aria-hidden": "true" }),
         h("div", { class: "row" }, [
-          h("div", { class: "grow" }, [h("h2", { id: "sheet-title" }, g.label || g.name), h("div", { class: "card-meta" }, metaLine([g.workshop, g.workspace, g.flow], g.account))]),
+          h("div", { class: "grow" }, [h("h2", { id: "sheet-title" }, g.label || g.name), h("div", { class: "card-meta" }, golemMeta(g))]),
           pill(g.state, g),
           parts.chat ? h("button", { type: "button", class: "sheet-close sheet-x", "aria-label": "Close", onclick: closeSheet }, "✕") : null,
         ]),
