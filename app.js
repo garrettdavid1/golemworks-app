@@ -1121,7 +1121,7 @@
 
   // The phone's own voice (Web Speech): nothing leaves the phone, no service, no cost. One reply reads at a time.
   const voices = typeof speechSynthesis !== "undefined" ? speechSynthesis : null;
-  let reading = null; // { key, paused } while a reply is being read
+  let reading = null; // { key, paused, said, watch } while a reply is being read
   const book = Speech.voiceBook();
   let voicesOpen = false; // Settings > Voice's list of every voice: stays open across redraws until closed
   let fillVoiceRow = null; // redraws the drawn Voice page's picker and list in place
@@ -1163,13 +1163,27 @@
       return redrawReading();
     }
     voices.cancel();
+    clearInterval(reading?.watch);
     const parts = Speech.pieces(Speech.sayable(text));
-    reading = { key, paused: false };
+    // said holds every utterance until the reading ends: WebKit can drop the events of one nothing points at.
+    const mine = (reading = { key, paused: false, said: [], watch: null });
     const over = () => {
-      if (reading?.key !== key) return;
+      if (reading !== mine) return;
+      clearInterval(mine.watch);
       reading = null;
       redrawReading();
     };
+    // The iPhone can finish without an end event (David, 2026-11-30): three quiet looks end it, or the time the words left should take.
+    const timeFor = (from) => 4000 + 100 * parts.slice(from).join(" ").length;
+    let left = timeFor(0);
+    let quiet = 0;
+    mine.watch = setInterval(() => {
+      if (reading !== mine) return clearInterval(mine.watch);
+      if (mine.paused || document.visibilityState !== "visible") return (quiet = 0);
+      left -= 500;
+      quiet = voices.speaking || voices.pending ? 0 : quiet + 1;
+      if (quiet >= 3 || left <= 0) over();
+    }, 500);
     parts.forEach((part, i) => {
       const said = new SpeechSynthesisUtterance(part);
       const chosen = pickVoice();
@@ -1177,14 +1191,17 @@
         said.voice = chosen;
         said.lang = chosen.lang;
       }
+      said.onstart = () => (left = timeFor(i));
       if (i === parts.length - 1) said.onend = over;
       said.onerror = (e) => e.error !== "interrupted" && e.error !== "canceled" && over();
+      mine.said.push(said);
       voices.speak(said);
     });
     redrawReading();
   }
 
   function stopReading() {
+    clearInterval(reading?.watch);
     reading = null;
     voices?.cancel();
     redrawReading();
