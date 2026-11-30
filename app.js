@@ -719,6 +719,9 @@
     return withGolem(node, { name: `ask-${paneKey(ask.workshopId, ask.golemId || ask.id)}`, role: golem?.type === "overlord" ? "orchestrator" : undefined, state: ask.kind === "gate" ? "waiting" : "blocked" });
   }
 
+  /** Listen on a question card: the question, its context and every option. */
+  const askListen = (ask, view, menu) => readControls(`ask:${ask.workshopId}:${ask.id}`, Speech.question(ask, view, menu), ask.golem || ask.overlord || "its golem", "question");
+
   /** Text with its links tappable; anything else stays text. */
   const linked = (text) => AskContext.linked(h, text);
 
@@ -770,6 +773,7 @@
     return h("article", { class: `item ask ${state === "blocked" ? "attention " : ""}kind-${ask.kind || "unknown"}`, "data-state": state, "data-ask": ask.id }, [
       h("div", { class: "item-head" }, [h("span", { class: `kind ask ${ask.kind === "gate" ? "gate" : ""}` }, ask.answeredAt ? "Answered" : label), priorityChip(ask.priority), h("span", { class: `who${ask.golemType === "overlord" ? "" : " from"}` }, [ask.golemType === "overlord" ? subject || ask.overlord : `from ${ask.golem}`, ask.parts ? ` · question ${ask.part + 1} of ${ask.parts}` : ""].join("")), h("span", {}, ago(ask.at))]),
       h("div", { class: "item-text" }, linked(ask.question)),
+      askListen(ask, context, AskContext.menu(ask)),
       AskContext.about(h, context.about),
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       ask.context ? h("div", { class: "item-context" }, ["Its status: ", ...linked(ask.context)]) : null,
@@ -832,9 +836,11 @@
   /** A need in the Orchestrator's chat it cannot answer now (answered and waiting for the golem, offline, not updating): compact, in the chat's style, over the message row. An answerable one leads instead (askFirstCard). */
   function chatNeed(ask) {
     const [label] = KIND[ask.kind] || KIND.unknown;
+    const context = AskContext.of(ask);
     return h("div", { class: `chat-need${ask.kind === "gate" ? " gate" : ""}`, "data-ask": ask.id, role: "group", "aria-label": `${label}: ${ask.question}` }, [
       h("div", { class: "chat-need-head" }, [h("span", { class: `kind ask${ask.kind === "gate" ? " gate" : ""}` }, ask.answeredAt ? "Answered" : label), h("span", { class: "chat-need-text" }, linked(ask.question)), h("time", { datetime: ask.at }, ago(ask.at))]),
-      AskContext.about(h, AskContext.of(ask).about),
+      askListen(ask, context, AskContext.menu(ask)),
+      AskContext.about(h, context.about),
       ask.detail ? detailBlock(ask.detail) : null,
       ask.why && !ask.answeredAt && !AskContext.menu(ask) ? h("div", { class: "chat-need-why" }, linked(ask.why)) : null,
       answerFoot(ask) ? h("div", { class: "item-foot" }, answerFoot(ask)) : null,
@@ -894,6 +900,7 @@
       // Who asks (a golem's question names it), and which of a menu's several questions this is.
       ask.golemType === "overlord" && !ask.parts ? null : h("div", { class: "ask-first-from" }, [ask.golemType === "overlord" ? null : `from ${ask.golem}`, ask.parts ? `question ${ask.part + 1} of ${ask.parts}` : null].filter(Boolean).join(" · ")),
       h("p", { class: "ask-first-text", id: title }, linked(ask.question)),
+      askListen(ask, context, questions),
       AskContext.about(h, context.about),
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       h("div", { class: "chat-need-does" }, does),
@@ -1140,16 +1147,16 @@
     }
   };
   const pickVoice = () => book.resolve(voices.getVoices(), savedVoice());
-  const readTexts = new Map(); // key -> { text, who }: what each drawn Listen row reads, so it can be drawn again in place
+  const readTexts = new Map(); // key -> { text, who, what }: what each drawn Listen row reads, so it can be drawn again in place
 
   /** Listen, then Pause or Resume while it reads, and Stop beside it. Drawn from the reading state, so a refresh keeps it. */
-  function readControls(key, text, who) {
+  function readControls(key, text, who, what = "reply") {
     if (!voices || !Speech.sayable(text)) return null;
-    readTexts.set(key, { text, who });
+    readTexts.set(key, { text, who, what });
     const on = reading?.key === key;
     const label = !on ? "▶ Listen" : reading.paused ? "▶ Resume" : "❚❚ Pause";
     return h("div", { class: "read-row", "data-read": key }, [
-      h("button", { type: "button", class: "small read", "aria-pressed": String(on && !reading.paused), "aria-label": `${on ? (reading.paused ? "Resume" : "Pause") : "Listen to"} ${who}'s reply`, onclick: () => readAloud(key, text) }, label),
+      h("button", { type: "button", class: "small read", "aria-pressed": String(on && !reading.paused), "aria-label": `${on ? (reading.paused ? "Resume" : "Pause") : "Listen to"} ${who}'s ${what}`, onclick: () => readAloud(key, text) }, label),
       on ? h("button", { type: "button", class: "small read", "aria-label": "Stop reading", onclick: stopReading }, "■ Stop") : null,
     ]);
   }
@@ -1213,7 +1220,7 @@
       const known = readTexts.get(row.dataset.read);
       const words = known?.text ?? (row.closest("li")?.querySelector(".words")?.textContent || "");
       const who = known?.who ?? (row.closest("li")?.querySelector(".speaker")?.textContent || "it");
-      const next = readControls(row.dataset.read, words, who);
+      const next = readControls(row.dataset.read, words, who, known?.what);
       if (next) row.replaceWith(next);
     }
   }
@@ -1932,9 +1939,10 @@
   const ASK_STATE = { open: "Waiting for your answer", answered: "Answered", dismissed: "Not answered" };
 
   /** A question asked of him, as the desktop's Chat draws it: its options (the recommended one marked), then the pick and notes, or Waiting while open. */
-  function askNode(b) {
+  function askNode(b, name = "the golem") {
     return h("div", { class: "bubble ask", "data-state": b.state }, [
       h("div", { class: "chat-ask-head" }, [h("span", { class: "chat-ask-tag" }, "Question"), h("span", { class: "chat-ask-state", "data-state": b.state }, ASK_STATE[b.state]), h("time", { datetime: b.at }, clockTime(b.at))]),
+      readControls(`asked:${b.id || b.at}`, Speech.asked(b.questions), name, "question"),
       ...b.questions.map((q) => {
         const options = Array.isArray(q.options) ? q.options : [];
         const answer = String(q.answer ?? "");
@@ -1965,7 +1973,7 @@
 
   function bubbleNode(b, name, replied = new Set(), voiceFrom = null) {
     if (b.kind === "notice") return noticeNode(b);
-    if (b.kind === "ask") return askNode(b);
+    if (b.kind === "ask") return askNode(b, name);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
     if (b.side === "me") {
       if (b.from === "desktop") meta.unshift(h("span", {}, "Desktop"));
@@ -3600,6 +3608,14 @@
     return list;
   }
 
+  /** A golem's need is read from its open questions, which carry the options; anything else from the item. */
+  function waitingSpoken(item) {
+    const asks = item.paneId ? (feed?.asks || []).filter((a) => a.workshopId === item.workshopId && a.golemId === item.paneId && Needs.open(a)) : [];
+    if (!asks.length) return Speech.waiting(item);
+    const heard = asks.map((a) => Speech.question(a, AskContext.of(a), AskContext.menu(a)));
+    return [Speech.waiting({ title: item.title, ask: item.ask, unblocks: item.unblocks, detail: item.kind === "gate" ? item.detail : null }), ...heard].join(" ");
+  }
+
   function waitingCard(item) {
     const meta = [item.workshop, item.workspace, item.golem && item.golem !== item.title ? item.golem : null].filter(Boolean).join(" · ");
     const actions = [];
@@ -3617,6 +3633,7 @@
     return h("div", { class: `card waiting${item.priority === "urgent" ? " attention" : ""}`, "data-kind": item.kind }, [
       h("div", { class: "card-top" }, [h("span", { class: "card-name" }, item.title), h("span", { class: "tag waiting-kind", "data-kind": item.kind }, KIND_TEXT[item.kind] || item.kind)]),
       h("div", { class: "waiting-ask" }, linked(item.ask || "needs you")),
+      readControls(`waiting:${item.workshopId || ""}:${item.id}`, waitingSpoken(item), item.golem || item.workshop || "this item", "item"),
       item.unblocks ? h("div", { class: "card-meta waiting-unblocks" }, linked(item.unblocks)) : null,
       item.detail ? h("div", { class: "waiting-detail" }, linked(item.detail)) : null,
       item.url ? h("a", { class: "waiting-link", href: item.url, target: "_blank", rel: "noopener noreferrer" }, "Open the PR") : null,

@@ -368,6 +368,8 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 /* Read aloud: under the reply's words. */
 .thread .read-row { grid-column: 2 / -1; display: flex; gap: 6px; margin-top: 4px; }
 .thread .read[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.item.ask .read-row, .ask-first .read-row, .chat-need .read-row, .card.waiting .read-row, .bubble.ask .read-row { display: flex; gap: 6px; margin: 6px 0; }
+.item.ask .read[aria-pressed="true"], .ask-first .read[aria-pressed="true"], .chat-need .read[aria-pressed="true"], .card.waiting .read[aria-pressed="true"], .bubble.ask .read[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .kind.message { color: var(--muted); border: 1px solid currentColor; }
 .kind.reply { color: var(--accent); border: 1px solid currentColor; }
 

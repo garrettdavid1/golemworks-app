@@ -18,6 +18,52 @@ const Speech = (() => {
       .trim();
   }
 
+  // A label's own " (Recommended)" mark, said as words instead.
+  const MARK = /\s*\(Recommended\)\s*$/i;
+
+  /** The parts that have words, each ended, so the voice pauses between them. */
+  const spoken = (parts) =>
+    parts
+      .map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .map((part) => (/[.!?:]$/.test(part) ? part : `${part}.`))
+      .join(" ");
+
+  /** "Option 2, the recommended one: label", then what it does and what it costs. */
+  function option(o, i) {
+    const label = String(o.label ?? "");
+    const recommended = o.recommended || MARK.test(label);
+    return spoken([`Option ${i + 1}${recommended ? ", the recommended one" : ""}: ${label.replace(MARK, "")}`, o.does, o.cost ? `Cost: ${o.cost}` : ""]);
+  }
+
+  /** Each of a menu's or an asked card's questions with its options. */
+  const each = (questions, tail = () => "") =>
+    questions.flatMap((q, i) => [
+      questions.length > 1 ? `Question ${i + 1} of ${questions.length}` : "",
+      q.question,
+      q.multiSelect ? "Pick any that apply" : "",
+      ...(Array.isArray(q.options) ? q.options : []).map((o, n) => option({ label: o.label, does: o.description, recommended: o.recommended }, n)),
+      tail(q),
+    ]);
+
+  /** A question card out loud: the question, its context, each option with the recommended one named, and why. view: AskContext.of(ask); menu: AskContext.menu(ask). */
+  function question(ask, view, menu = null) {
+    return spoken([
+      ask.question,
+      view.about,
+      ...(menu ? each(menu.length === 1 && menu[0].question === ask.question ? [{ ...menu[0], question: "" }] : menu) : [ask.detail, ask.why, ...view.options.map(option)]),
+      ask.context ? `Its status: ${ask.context}` : "",
+      view.why ? `Why I recommend it: ${view.why}` : "",
+      view.noRecommend ? `No recommendation: ${view.noRecommend}` : "",
+    ]);
+  }
+
+  /** A Waiting on you card out loud. */
+  const waiting = (item) => spoken([item.title, item.ask || "needs you", item.unblocks, item.detail, ...(item.options || []).map((label, i) => option({ label }, i))]);
+
+  /** The Chat's record of a question asked of him, with his answer once given. */
+  const asked = (questions) => spoken(each(questions, (q) => [q.answer ? `Your answer: ${q.answer}` : "", q.notes ? `Your notes: ${q.notes}` : ""].filter(Boolean).join(". ")));
+
   /** Sentences, joined up to about 200 characters a piece: one long utterance can stop part way on some phones. */
   function pieces(text, max = 200) {
     const out = [];
@@ -82,7 +128,7 @@ const Speech = (() => {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  return { sayable, pieces, voiceBook, languageTag, voiceGroups, pickerVoices };
+  return { sayable, question, waiting, asked, pieces, voiceBook, languageTag, voiceGroups, pickerVoices };
 })();
 
 if (typeof module !== "undefined") module.exports = Speech;
