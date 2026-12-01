@@ -41,6 +41,9 @@
   let screen = "fleet";
   let pollTimer = null;
   let sheetGolem = null; // the golem whose sheet is open
+  let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
+  let quietSeenFailedAt = 0; // a thread's read mark last failed (a golemd from before Mobile's mark): not tried again for SEEN_RETRY_MS
+  const SEEN_RETRY_MS = 10 * 60e3;
   let sheetFocus = null; // the said id a push opened the sheet on: shown even when older than the last five
   let pairing = null; // { code, expiresAt, before } shown on Settings; before: the workshop ids when it was made
   let workshops = null; // with createdAt, for Workshops list
@@ -1616,7 +1619,7 @@
       return void load();
     }
     if (!g) return;
-    if (want.sheet) return openGolem(g, { ask: want.ask, said: want.said });
+    if (want.sheet) return openGolem(g, { ask: want.ask, said: want.said, reply: want.reply });
     const node = main.querySelector(`.card[data-pane="${CSS.escape(g.name)}"]`);
     if (!node) return;
     const group = node.closest("details");
@@ -1700,11 +1703,11 @@
   // An overlord seldom sets a status line, so its card shows its newest ask instead.
   const cardLine = (g) => g.status || (g.type === "overlord" ? asksOf(g).at(-1)?.question : null) || null;
 
-  /** The golem sheet's message box: words to this golem as David, typed in once its input line is free; quiet: under the Orchestrator chat, as its input box. */
-  function messageForm(g, said, { quiet = false, split = null } = {}) {
-    const key = `message:${g.workshopId}/${g.golemId}`;
+  /** The golem sheet's message box: words to this golem as David, typed in once its input line is free; quiet: under the Orchestrator chat, as its input box; parent: a Chat thread's row, replying in it. */
+  function messageForm(g, said, { quiet = false, split = null, parent = null } = {}) {
+    const key = `message:${g.workshopId}/${g.golemId}${parent ? `#${parent}` : ""}`;
     // In the chat the Orchestrator's leading question blocks the conversation (G-110): the row answers it when it takes words (a dialog's reply cancels it and says why).
-    const lead = quiet ? split?.lead[0] || null : null;
+    const lead = quiet && !parent ? split?.lead[0] || null : null;
     const answering = lead?.reply ? lead : null;
     const form = h("form", { class: "answer message", onsubmit: async (e) => {
       e.preventDefault();
@@ -1736,7 +1739,8 @@
           const acts = await sealerFor(g.workshopId);
           const ids = await uploadAttached(key, g.workshopId, acts);
           // A command picked from the / list (or sent bare) is sealed as one, so golemd types it as is.
-          const payload = acts ? sealedBody(acts, g.workshopId, "message", { golemId: g.golemId, text, ...(slash?.isCommand(text) ? { command: true } : {}) }, key, ids) : { text, ...(ids.length ? { attachments: ids } : {}) };
+          // parent: sealed with the words, so golemd files them in that thread.
+          const payload = acts ? sealedBody(acts, g.workshopId, "message", { golemId: g.golemId, text, ...(slash?.isCommand(text) ? { command: true } : {}), ...(parent ? { parent } : {}) }, key, ids) : { text, ...(ids.length ? { attachments: ids } : {}) };
           return api("POST", `/api/golems/${encodeURIComponent(g.workshopId)}/${encodeURIComponent(g.golemId)}/message`, payload);
         });
         await keepSent(out.said, attached.get(key));
@@ -1745,6 +1749,14 @@
         // In the chat the new bubble's own Queued, then Sent, is the note (David, 2026-11-20); a paused fleet or an unconfirmed send still says so.
         if (!quiet || out.held || out.unconfirmed) toast(sentNote(out, g.label || g.name));
         // Sent from the chat: down to the newest, where the new bubble lands, even from scrolled up (David, 2026-11-21).
+        // A thread's row stays open under its thread: emptied and ready, its new bubble drawn as the sheet draws again.
+        if (parent) {
+          box.value = "";
+          box.style.height = "";
+          for (const control of form.querySelectorAll("button, textarea")) control.disabled = false;
+          // The golem as the newest feed has it: the row may be older than the sheet.
+          return openGolem(allPanes(feed).find((p) => p.workshopId === g.workshopId && p.golemId === g.golemId) || g);
+        }
         if (quiet) chatToEnd();
         return openGolem(g);
       } catch (error) {
@@ -1776,6 +1788,7 @@
         box.placeholder = answering.options?.length && ["ask", "flag", "status", "unknown"].includes(answering.kind) ? "Or write your own answer" : replyPlaceholder(answering);
         box.setAttribute("aria-label", `Reply to ${answering.question}`);
       } else if (pickOnly) box.placeholder = "Pick an option above, or Not now";
+      else if (parent) (box.placeholder = "Reply in thread"), box.setAttribute("aria-label", "Reply in thread");
       if (holding) box.placeholder = "Sending your answer";
       form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, h("button", { type: "submit", class: "primary chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
       box.addEventListener("input", () => {
@@ -1785,7 +1798,8 @@
       });
     } else form.append(...[box, takesFiles ? attachBar(key) : null, errorSlot(key)].filter(Boolean), h("div", { class: "answer-foot" }, [h("span", { class: "item-foot" }, foot ? foot : g.namesOnly ? "Arrives as a message from you; its workspace takes attachments only at the desktop" : "Arrives as a message from you"), h("button", { type: "submit", class: "primary small", disabled: offline }, "Send")]));
     // / lists the golem's own slash commands (its sealed commands record), over the chat's row or under the sheet's box; a picked one runs as a command, not a message.
-    if (!offline && !g.namesOnly && !answering && !pickOnly && sealed && typeof SlashCommands !== "undefined") slash = SlashCommands.attach(box, { load: () => commandsOf(g), place: quiet ? form.querySelector(".chat-composer") : box.nextSibling });
+    // A thread takes words only: golemd turns a command down there.
+    if (!offline && !g.namesOnly && !answering && !pickOnly && !parent && sealed && typeof SlashCommands !== "undefined") slash = SlashCommands.attach(box, { load: () => commandsOf(g), place: quiet ? form.querySelector(".chat-composer") : box.nextSibling });
     // The chat ends at its message row: the feed shows what was sent, so no thread under it. Over the row: the leading question, else the bar for put-off ones and any need it cannot answer.
     if (quiet) {
       if (lead) return [askFirstCard(lead, g, { count: split.lead.length, queue: [...split.lead, ...split.waited], form, rowKey: key }), form];
@@ -1971,7 +1985,20 @@
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
   };
 
-  function bubbleNode(b, name, replied = new Set(), voiceFrom = null) {
+  /** Under a thread's first message: how many replies, the newest one's time, a dot for the Overlord's unseen ones, and a question or turn waiting there; a tap opens the thread. */
+  function repliesRow(b, onReply) {
+    const r = b.replies;
+    const words = ChatThreads.count(r.count);
+    return h("button", { type: "button", class: "bubble-replies", "data-unread": r.unread > 0 ? "1" : null, "aria-label": `${words}${r.unread > 0 ? `, ${r.unread} new` : ""}. Open the thread`, onclick: () => onReply(b.seq) }, [
+      r.unread > 0 ? h("span", { class: "bubble-unread", "aria-hidden": "true" }) : null,
+      h("span", { class: "bubble-replies-count" }, words),
+      r.asking ? h("span", { class: "bubble-replies-flag" }, "Question waiting") : r.working ? h("span", { class: "bubble-replies-flag" }, "Working") : null,
+      r.lastAt ? h("time", { datetime: r.lastAt }, `last ${clockTime(r.lastAt)}`) : null,
+    ]);
+  }
+
+  /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. */
+  function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null) {
     if (b.kind === "notice") return noticeNode(b);
     if (b.kind === "ask") return askNode(b, name);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
@@ -1980,6 +2007,9 @@
       meta.push(h("span", { class: "bubble-state", "data-state": b.state }, BUBBLE_STATE[b.state] || b.state));
     } else if (b.took) meta.push(h("span", { class: "bubble-took" }, tookWords(b.took)));
     const output = b.kind === "output";
+    // Any settled message but a command or its output starts a thread.
+    const threads = Boolean(onReply) && Number.isInteger(b.seq) && !output && !b.command && b.state !== "queued" && b.state !== "failed";
+    if (threads) meta.unshift(h("button", { type: "button", class: "bubble-reply", "aria-label": "Reply in thread", onclick: () => onReply(b.seq) }, "Reply"));
     const target = b.replyTo || (b.said?.id && !replied.has(b.said.id) ? b.said.id : null);
     return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target }, [
       h("span", { class: "sr-only" }, b.side === "me" ? "You:" : output ? "Command output:" : `${name}:`),
@@ -1991,6 +2021,7 @@
       // A command's printed text has no Listen row.
       output ? null : b.side !== "them" ? null : voiceFrom && b.seq ? playControls(voiceFrom, b.seq, name) : readControls(`chat:${b.at}|${b.text.length}`, b.text, name),
       h("div", { class: "bubble-meta" }, meta),
+      threads && b.replies ? repliesRow(b, onReply) : null,
       b.side === "me" && b.state === "queued" && b.said?.delivery === "queued" ? h("div", { class: "bubble-held" }, QUEUED_NOTE) : null,
       b.state === "failed" ? h("div", { class: "bubble-held failed" }, [h("span", {}, failedNote(b.said.error)), h("div", { class: "send-actions" }, saidActions(b.said))]) : null,
     ]);
@@ -2000,22 +2031,27 @@
   function drawQuiet(panel, g, view, said, { fetched = false } = {}) {
     quietShown = { key: quietKey(g), view, said };
     const keep = QuietChat.keeper(panel);
-    const { waiting, sent, stray } = QuietChat.pair(said, view.entries);
-    // No thread under the chat: its gw reply answers and never-confirmed messages show in it.
-    const extra = [...stray, ...QuietChat.replies(said, view.entries)];
+    // The open thread over the chat draws from the same feed.
+    drawReplies(g, view, said);
+    const paired = QuietChat.pair(said, view.entries);
+    const { sent } = paired;
+    // No thread under the chat: its gw reply answers and never-confirmed messages show in it. A Chat thread's own messages stay in that thread.
+    const shown = ChatThreads.main(view, paired.waiting, [...paired.stray, ...QuietChat.replies(said, view.entries)]);
+    const { waiting, extra } = shown;
+    const onReply = ChatThreads.threaded(view) ? (seq) => openReplies(g, seq) : null;
     // Nothing new: left as it is, so a selection or a scroll position survives a poll.
     const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
-    const drawn = JSON.stringify([new Date().toDateString(), g.state, voiceFrom, view.entries, waiting, [...sent].map(([seq, s]) => [seq, s.id]), extra.map((e) => [e.at, e.replyTo || e.said?.id, e.text, e.said?.delivery]), view.entries.filter((e) => e.kind === "notice").map((e) => QuietChat.notice(e).label)]);
+    const drawn = JSON.stringify([new Date().toDateString(), g.state, voiceFrom, Boolean(onReply), shown.entries, waiting, [...sent].map(([seq, s]) => [seq, s.id]), extra.map((e) => [e.at, e.replyTo || e.said?.id, e.text, e.said?.delivery]), view.entries.filter((e) => e.kind === "notice").map((e) => QuietChat.notice(e).label)]);
     const opening = Boolean(keep.opening && fetched);
     if (panel.quietDrawn === drawn && !opening) return;
     panel.quietDrawn = drawn;
     const name = g.label || g.name;
-    const items = QuietChat.conversation(view.entries, waiting, { dayOf: dayHeading, sent, extra });
+    const items = QuietChat.conversation(shown.entries, waiting, { dayOf: dayHeading, sent, extra });
     const replied = new Set(items.map((i) => i.replyTo).filter(Boolean));
     // Each row keyed by what it draws, so a redraw builds only the rows that changed.
     const rows = items.map((item) => (item.day
       ? { key: `day|${item.day}`, make: () => h("div", { class: "chat-day" }, h("span", {}, item.day)) }
-      : { key: JSON.stringify({ ...item, said: item.said?.id, delivery: item.said?.delivery, error: item.said?.error, replied: replied.has(item.said?.id), voiceFrom }), at: item.at, side: item.side, make: () => bubbleNode(item, name, replied, voiceFrom) }));
+      : { key: JSON.stringify({ ...item, said: item.said?.id, delivery: item.said?.delivery, error: item.said?.error, replied: replied.has(item.said?.id), voiceFrom, threads: Boolean(onReply) }), at: item.at, side: item.side, make: () => bubbleNode(item, name, replied, voiceFrom, onReply) }));
     if (!items.length) rows.push({ key: `empty|${name}`, make: () => h("p", { class: "chat-empty" }, `Nothing between you and ${name} yet.`) });
     if (g.working ?? g.state === "working") rows.push({ key: `typing|${name}`, make: () => h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]) });
     // The panel is not live (a redraw would read every bubble again): the newest reply is announced on its own.
@@ -2053,6 +2089,91 @@
     if (panel.scrollTop !== top) panel.scrollTop = top;
     panel.quietUnseen ||= Boolean(fresh);
     if (panel.quietUnseen) panel.append(newPill(panel));
+  }
+
+  /** Opens message seq's thread full screen over its chat: the first message, its replies, and a row that replies there. */
+  function openReplies(g, seq) {
+    const shownNow = quietShown?.key === quietKey(g) ? quietShown : null;
+    const root = ChatThreads.rootOf(shownNow?.view, seq);
+    if (repliesOpen?.key === quietKey(g) && repliesOpen.root === root) return;
+    closeReplies({ focus: false });
+    // Not live: a redraw would read the whole thread again; the newest reply is announced on its own.
+    const panel = h("div", { class: "chat replies-feed", role: "log", "aria-live": "off", "aria-label": "Thread" });
+    const news = h("div", { class: "sr-only", "aria-live": "polite" });
+    const title = h("h2", { id: "replies-title" }, "Thread");
+    const back = h("button", { type: "button", class: "replies-back", "aria-label": "Back to the chat", onclick: () => closeReplies() }, "‹ Chat");
+    const node = h("div", { class: "replies-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "replies-title" }, [h("div", { class: "replies-head" }, [back, title]), panel, news]);
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") (e.preventDefault(), closeReplies());
+    });
+    repliesOpen = { key: quietKey(g), root, node, panel, news, title, form: null, formMark: null, heard: null, seenTimer: null };
+    sheet.append(node);
+    // The chat behind it is out of reach while it is open.
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body) body.inert = true;
+    repliesForm(g, shownNow?.said || []);
+    if (shownNow) drawReplies(g, shownNow.view, shownNow.said);
+    back.focus({ preventScroll: true });
+  }
+
+  /** The thread's row: made again only when what it depends on changes (the workshop offline, an answer going), else kept with its words and focus. */
+  function repliesForm(g, said) {
+    const open = repliesOpen;
+    const mark = JSON.stringify([gone(g), g.online === false, answerGoing(g), Boolean(g.namesOnly)]);
+    if (open.form && open.formMark === mark) return;
+    const [form] = messageForm(g, said, { quiet: true, parent: open.root });
+    if (open.form) open.form.replaceWith(form);
+    else open.node.append(form);
+    Object.assign(open, { form, formMark: mark });
+  }
+
+  /** The open thread drawn from the chat's newest feed and said list; its replies marked seen once shown a moment. */
+  function drawReplies(g, view, said) {
+    const open = repliesOpen;
+    if (!open || open.key !== quietKey(g) || !view) return;
+    repliesForm(g, said);
+    const { waiting, sent, stray } = QuietChat.pair(said, view.entries);
+    const thread = ChatThreads.of(view, open.root, waiting);
+    // Sent from here, never confirmed: kept in its thread, as the main chat keeps its own.
+    const extra = stray.filter((e) => e.said?.parent === open.root);
+    const n = thread.summary?.count || 0;
+    open.title.textContent = n ? `Thread · ${ChatThreads.count(n)}` : "Thread";
+    const working = Boolean(thread.summary?.working);
+    const drawn = JSON.stringify([new Date().toDateString(), view.voice, thread.entries, working, thread.waiting.map((w) => [w.at, w.text, w.said?.id, w.said?.delivery]), extra.map((e) => [e.at, e.said?.id, e.said?.delivery]), [...sent].map(([seq, s]) => [seq, s.id])]);
+    if (open.panel.dataset.drawn !== drawn) {
+      open.panel.dataset.drawn = drawn;
+      const name = g.label || g.name;
+      const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
+      const items = QuietChat.conversation(thread.entries, thread.waiting, { dayOf: dayHeading, sent, extra });
+      const rows = thread.first ? items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubbleNode(item, name, new Set(), voiceFrom))) : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
+      if (working) rows.push(h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]));
+      open.panel.replaceChildren(...rows);
+      open.panel.scrollTop = open.panel.scrollHeight;
+      player?.paint();
+      const newest = items.filter((i) => i.side === "them").at(-1);
+      const heard = newest ? `${newest.at}|${newest.text.length}` : null;
+      if (open.heard !== null && heard && heard !== open.heard) open.news.replaceChildren(`${name}: ${newest.text.slice(0, 300)}`);
+      open.heard = heard || "";
+    }
+    // Seen once it has shown a moment with the app in view, up to the newest reply drawn; a count already running is kept. A golemd that turned it down is not asked again for a while.
+    if (!thread.summary?.unread || open.seenTimer || Date.now() - quietSeenFailedAt < SEEN_RETRY_MS) return;
+    open.seenTimer = setTimeout(() => {
+      open.seenTimer = null;
+      if (repliesOpen !== open || !open.node.isConnected || sheet.hidden || document.visibilityState !== "visible") return;
+      api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/seen`, { parent: open.root, seq: ChatThreads.newest(thread) }).catch(() => (quietSeenFailedAt = Date.now()));
+    }, ChatThreads.SEEN_AFTER_MS);
+  }
+
+  /** Back to the chat; focus: to the sheet's close button, so no keyboard comes up. */
+  function closeReplies({ focus = true } = {}) {
+    const open = repliesOpen;
+    if (!open) return;
+    repliesOpen = null;
+    clearTimeout(open.seenTimer);
+    open.node.remove();
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body) body.inert = false;
+    if (focus) sheet.querySelector(".sheet-close")?.focus({ preventScroll: true });
   }
 
   // Where he left each chat on this phone (rule 4): at the end or not, the newest bubble he had on screen, the row at the top of his view.
@@ -2293,7 +2414,17 @@
         : [h("h3", {}, "Status history"), h("p", { class: "note" }, g.status ? "No changes in the last 7 days." : "No status lines (this workspace may send names and steps only).")]),
       parts.closeButton ? h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")) : null,
     ]);
-    sheet.replaceChildren(body);
+    // An open thread stays over its chat as the sheet draws again, untouched so its row keeps focus and the keyboard; another golem's sheet closes it.
+    const thread = repliesOpen && quiet && repliesOpen.key === quietKey(g) ? repliesOpen.node : null;
+    if (thread) {
+      for (const node of [...sheet.children]) if (node !== thread) node.remove();
+      sheet.prepend(body);
+      if (thread.parentNode !== sheet) sheet.append(thread);
+      body.inert = true;
+    } else {
+      sheet.replaceChildren(body);
+      closeReplies({ focus: false });
+    }
     sheet.hidden = false;
     // Moving the panel into the new sheet drops its scroll: back to the newest, or to where he was.
     if (carried) {
@@ -2316,8 +2447,14 @@
     };
     // Scrolling the chat never moves the sheet (David, 2026-11-20): only its handle and header drag it.
     if (typeof SheetDrag !== "undefined") SheetDrag.attach({ body, handles: [body.querySelector(".sheet-head")], onClose: closeSheet, reducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches, contentPull: !parts.chat });
-    (body.querySelector(".ask-first") || body.querySelector(".sheet-close"))?.focus({ preventScroll: true });
+    if (!thread) (body.querySelector(".ask-first") || body.querySelector(".sheet-close"))?.focus({ preventScroll: true });
     flashAbout(body, about);
+    // A push about a thread's reply opens that thread, once: a later redraw of the sheet leaves it as he left it.
+    const reply = Number(about.reply);
+    if (quiet && Number.isInteger(reply) && reply > 0 && !about.replyOpened) {
+      about.replyOpened = true;
+      openReplies(g, reply);
+    }
   }
 
   /** A push's ask or message in the open sheet: scrolled to the middle, its border flashing a moment so the eye lands there. */
@@ -2405,7 +2542,7 @@
     const chat = !sheet.hidden && sheet.querySelector(":scope > .chat-sheet");
     // From where the app's column ends: a Home Screen app's can end short of innerHeight (frame.js).
     const frameBottom = chat && Frame.frameBottom(document.getElementById("app").getBoundingClientRect().bottom, window.innerHeight);
-    const typing = Boolean(chat && document.activeElement?.closest(".chat-sheet form.message"));
+    const typing = Boolean(chat && document.activeElement?.closest(".chat-sheet form.message, .replies-view form.message"));
     const fit = chat && vv ? QuietChat.keyboard({ frameBottom, height: vv.height, offsetTop: vv.offsetTop, scale: vv.scale, typing }) : { open: false, top: 0, bottom: 0 };
     const opened = fit.open && !sheet.classList.contains("keyboard");
     sheet.classList.toggle("keyboard", fit.open);
@@ -2439,6 +2576,7 @@
 
   function closeSheet() {
     stopReading();
+    closeReplies({ focus: false });
     player?.stop();
     savePlace(document.getElementById("sheet-quiet"));
     sheetGolem = null;
@@ -2512,6 +2650,7 @@
         : [h("p", { class: "note" }, "No changes recorded yet. A workshop sends its list once it runs a version that has one.")]),
       h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")),
     ]);
+    closeReplies({ focus: false });
     sheet.replaceChildren(body);
     sheet.hidden = false;
     sheet.onclick = (e) => {
@@ -3505,6 +3644,7 @@
     // A sheet asks for an answer: the tour gets out of its way.
     if (typeof Tour !== "undefined") Tour.stop();
     const body = h("div", { class: "sheet-body" }, [h("div", { class: "sheet-head" }, [h("div", { class: "sheet-grip", "aria-hidden": "true" }), children[0]]), ...children.slice(1)]);
+    closeReplies({ focus: false });
     sheet.replaceChildren(body);
     sheet.hidden = false;
     sheet.onclick = (e) => {
@@ -3923,7 +4063,8 @@
     // Marked on the entry itself the first time it shows, so a reload or a later return never changes what is behind it.
     if (settingsPage && !history.state) history.replaceState({ underList: fromList }, "");
     const params = new URLSearchParams(hash.slice(path.length).replace(/^[?&]/, ""));
-    if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said") };
+    // reply: a push about a reply in a Chat thread opens that thread over the chat.
+    if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply") };
     closeSheet();
     if (screen === "overlords") refreshLists().then(render);
     if (screen === "artifacts") loadArtifacts();

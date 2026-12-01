@@ -60,7 +60,9 @@
       const at = Date.parse(copy.at) || 0;
       const k = key(copy.text, copy.files);
       // One that has not gone (queued, failed) has no copy.
-      const match = mine.filter((m) => !m.used && m.s.delivery !== "failed" && m.s.delivery !== "queued" && m.key === k && m.at <= at + SKEW_MS && at - m.at < QUEUED_MS + SKEW_MS).sort((a, b) => b.at - a.at)[0];
+      const fits = mine.filter((m) => !m.used && m.s.delivery !== "failed" && m.s.delivery !== "queued" && m.key === k && m.at <= at + SKEW_MS && at - m.at < QUEUED_MS + SKEW_MS).sort((a, b) => b.at - a.at);
+      // The same words in a Chat thread and the main chat: each copy takes the one sent where it landed, else any.
+      const match = fits.find((m) => (m.s.parent ?? null) === (copy.parent ?? null)) || fits[0];
       if (!match) continue;
       match.used = true;
       sent.set(copy.seq, match.s);
@@ -141,8 +143,10 @@
       }
       const side = entry.kind === "you" ? "me" : "them";
       const bubble = { side, kind: entry.kind, text: String(entry.text), at: entry.at, first: true, last: true };
-      // A reply keeps its feed id, which is what plays it.
-      if (side === "them" && Number.isInteger(entry.seq)) bubble.seq = entry.seq;
+      // A bubble keeps its feed id: it plays a reply, and opens any message's thread.
+      if (Number.isInteger(entry.seq) && (side === "them" || !entry.queued)) bubble.seq = entry.seq;
+      // A thread's first message: its reply count, newest time and unread (golemd's replySummary).
+      if (entry.replies?.count) bubble.replies = entry.replies;
       if (side === "me") {
         bubble.state = entry.failed ? "failed" : entry.queued || entry.pending ? "queued" : entry.unconfirmed ? "unconfirmed" : "sent";
         bubble.from = entry.via === "mobile" ? "mobile" : "desktop";
@@ -155,7 +159,7 @@
       } else if (entry.replyTo) bubble.replyTo = entry.replyTo;
       // The final reply of a turn a golem started is a turn of its own: it stands alone.
       if (entry.golemTurn) bubble.golemTurn = true;
-      if (prev && prev.side === side && prev.kind === bubble.kind && !bubble.golemTurn && !prev.golemTurn && Date.parse(bubble.at) - Date.parse(prev.at) < GROUP_MS) {
+      if (prev && prev.side === side && prev.kind === bubble.kind && !bubble.golemTurn && !prev.golemTurn && !prev.replies && Date.parse(bubble.at) - Date.parse(prev.at) < GROUP_MS) {
         prev.last = false;
         bubble.first = false;
       }

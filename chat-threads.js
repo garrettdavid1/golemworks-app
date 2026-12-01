@@ -1,0 +1,44 @@
+// Threads in Mobile's Overlord chat (README "Overlord chat", Threads): which messages the main chat shows and which a thread holds.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.ChatThreads = factory();
+})(typeof self !== "undefined" ? self : this, () => {
+  // A thread's replies count as seen once it has shown this long, as the desktop's do.
+  const SEEN_AFTER_MS = 1500;
+
+  /** Whether the feed came from a golemd that keeps threads: only then does a message offer Reply, since an older one would drop the thread. */
+  const threaded = (view) => Boolean(view && view.replies && typeof view.replies === "object");
+
+  const inThread = (item) => Number.isInteger(item?.said?.parent) && item.said.parent > 0;
+
+  /** The main chat: messages in no thread, each thread's first message carrying its summary (one older than the feed, from roots, at its place by seq); queued sends and extras of a thread left to it. */
+  function main(view, waiting = [], extra = []) {
+    if (!threaded(view)) return { entries: view?.entries || [], waiting, extra };
+    const held = new Set((view.entries || []).map((e) => e.seq));
+    const older = Object.values(view.roots || {}).filter((r) => !held.has(r.seq) && view.replies[r.seq]?.count);
+    const entries = [...older, ...(view.entries || []).filter((e) => !e.parent)].sort((a, b) => a.seq - b.seq).map((e) => (view.replies[e.seq]?.count ? { ...e, replies: view.replies[e.seq] } : e));
+    return { entries, waiting: waiting.filter((w) => !inThread(w)), extra: extra.filter((e) => !inThread(e)) };
+  }
+
+  /** One thread: its first message (from the feed, or roots when older), its replies, and this phone's queued sends in it. */
+  function of(view, root, waiting = []) {
+    const entries = view?.entries || [];
+    const first = entries.find((e) => e.seq === root) || view?.roots?.[root] || null;
+    const replies = entries.filter((e) => e.parent === root);
+    return { first, entries: [first, ...replies].filter(Boolean), waiting: waiting.filter((w) => w.said?.parent === root), summary: view?.replies?.[root] || null };
+  }
+
+  /** The thread a message is in: a reply's first message, else its own seq. */
+  function rootOf(view, seq) {
+    const entry = (view?.entries || []).find((e) => e.seq === seq);
+    return entry?.parent || seq;
+  }
+
+  /** The reply row's words: "1 reply" or "4 replies". */
+  const count = (n) => (n === 1 ? "1 reply" : `${n} replies`);
+
+  /** The newest reply the thread shows, what seen marks up to. */
+  const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), 0);
+
+  return { threaded, main, of, rootOf, count, newest, SEEN_AFTER_MS };
+});

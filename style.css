@@ -578,6 +578,21 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
   .chat-notice[data-state="running"] .chat-notice-icon::before { content: "◷"; }
 }
 .chat-form { margin-top: 10px; gap: 6px; }
+/* Threads: Reply on each settled message, the reply row under a thread's first message, and the thread full screen over the chat. */
+.bubble-meta:has(.bubble-reply) { align-items: center; }
+.bubble-reply { margin: -6px auto -6px -6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bubble-reply:hover, .bubble-reply:focus-visible { color: var(--accent); }
+.bubble-replies { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 1px; padding: 4px 0 0; min-height: 28px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; width: 100%; }
+.bubble-replies time, .bubble-replies-flag { font-size: 12px; font-weight: 400; color: var(--muted); }
+.bubble-replies-flag { color: var(--waiting); }
+.bubble-unread { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.replies-view { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + var(--edge-blur) + 6px) 16px max(12px, calc(env(safe-area-inset-bottom) + 12px - var(--frame-short, 0px))); background: var(--panel); }
+.replies-view > * { flex: none; }
+.replies-head { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+.replies-head h2 { margin: 0; font-size: 17px; }
+.replies-back { min-height: 40px; padding: 0 10px 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.replies-view .chat { flex: 1 1 auto; min-height: 0; max-height: none; margin-top: 0; }
+.replies-view .chat > :first-child { margin-top: auto; }
 .chat-composer { display: flex; align-items: flex-end; gap: 8px; }
 .answer .chat-composer textarea { flex: 1; min-height: 44px; max-height: 140px; resize: none; border-radius: 22px; padding: 11px 16px; }
 .chat-send { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }

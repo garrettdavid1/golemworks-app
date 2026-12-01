@@ -190,7 +190,19 @@
       if (!got?.sealed) return null;
       try {
         const body = open(await keys(), accountId, workshopId, "quiet", "current", got.sealed);
-        return body && Array.isArray(body.entries) ? { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter((e) => e && typeof e === "object" && typeof e.kind === "string"), last: body.last ?? null } : null;
+        if (!body || !Array.isArray(body.entries)) return null;
+        const entry = (e) => e && typeof e === "object" && typeof e.kind === "string";
+        const object = (o) => o && typeof o === "object" && !Array.isArray(o);
+        // Threads: each one's summary, first messages older than the feed, and where it was last seen; a golemd from before threads sends none.
+        const threads = object(body.replies)
+          ? {
+              replies: Object.fromEntries(Object.entries(body.replies).filter(([, r]) => object(r) && Number.isInteger(r.count))),
+              // golemd sends a list of first messages; keyed here by seq.
+              roots: Object.fromEntries((Array.isArray(body.roots) ? body.roots : object(body.roots) ? Object.values(body.roots) : []).filter((e) => entry(e) && Number.isInteger(e.seq)).map((e) => [e.seq, e])),
+              replySeen: object(body.replySeen) ? Object.fromEntries(Object.entries(body.replySeen).filter(([, n]) => Number.isInteger(n))) : {},
+            }
+          : {};
+        return { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter(entry), last: body.last ?? null, ...threads };
       } catch {
         return null;
       }
