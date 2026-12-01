@@ -200,6 +200,9 @@
               // golemd sends a list of first messages; keyed here by seq.
               roots: Object.fromEntries((Array.isArray(body.roots) ? body.roots : object(body.roots) ? Object.values(body.roots) : []).filter((e) => entry(e) && Number.isInteger(e.seq)).map((e) => [e.seq, e])),
               replySeen: object(body.replySeen) ? Object.fromEntries(Object.entries(body.replySeen).filter(([, n]) => Number.isInteger(n))) : {},
+              // The Threads list, newest reply first: each thread's summary and a line of its first message and newest reply.
+              ...(Array.isArray(body.threads) ? { threads: body.threads.filter((t) => object(t) && Number.isInteger(t.seq) && Number.isInteger(t.count) && entry(t.first)).map((t) => ({ ...t, unread: Number.isInteger(t.unread) ? t.unread : 0, last: entry(t.last) ? t.last : null })) } : {}),
+              ...(Number.isInteger(body.threadsUnread) ? { threadsUnread: body.threadsUnread } : {}),
             }
           : {};
         return { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter(entry), last: body.last ?? null, ...threads };

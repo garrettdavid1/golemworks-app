@@ -602,6 +602,29 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .replies-back { min-height: 40px; padding: 0 10px 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .replies-view .chat { flex: 1 1 auto; min-height: 0; max-height: none; margin-top: 0; }
 .replies-view .chat > :first-child { margin-top: auto; }
+/* The thread's first message: full width at the top, its author named, not a bubble; a line with the reply count under it. */
+.replies-feed > .bubble.thread-root { align-self: stretch; max-width: none; margin-top: 0; padding: 4px 4px 0; border: 0; border-radius: 0; background: none; }
+.bubble.thread-root > .sr-only { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.bubble.thread-root .bubble-reply, .bubble.thread-root .bubble-reply-top { display: none; }
+.thread-divider { display: flex; align-items: center; gap: 10px; margin: 10px 4px 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.thread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+/* The Threads list over the chat: one row per thread, newest reply first. */
+.threads-list { gap: 2px; padding: 6px 4px; }
+.replies-view .threads-list > :first-child { margin-top: 0; }
+.threads-item { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.threads-item[data-unread] .threads-first .threads-text { font-weight: 700; }
+.threads-first, .threads-last { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.threads-first .bubble-unread { align-self: center; }
+.threads-who { flex: none; color: var(--muted); font-size: 13px; font-weight: 700; }
+.threads-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-last { color: var(--muted); font-size: 14px; }
+.threads-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
+.threads-count { color: var(--accent); font-weight: 700; }
+/* The sheet head's Threads button, its count in color while threads have replies not seen. */
+.threads-toggle { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 16px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.threads-toggle[hidden] { display: none; }
+.threads-toggle-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 12px; }
+.threads-toggle-count[hidden] { display: none; }
 .chat-composer { display: flex; align-items: flex-end; gap: 8px; }
 .answer .chat-composer textarea { flex: 1; min-height: 44px; max-height: 140px; resize: none; border-radius: 22px; padding: 11px 16px; }
 .chat-send { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }

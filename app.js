@@ -42,6 +42,7 @@
   let pollTimer = null;
   let sheetGolem = null; // the golem whose sheet is open
   let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
+  let threadsOpen = null; // the Threads list open over its sheet (openThreadsList): { key, node, list }
   const acksSent = new Set(); // "<workshop>/<seq>": thumbs-ups this phone sent, pressed until golemd's acked mark comes
   let quietSeenFailedAt = 0; // a thread's read mark last failed (a golemd from before Mobile's mark): not tried again for SEEN_RETRY_MS
   const SEEN_RETRY_MS = 10 * 60e3;
@@ -2092,8 +2093,10 @@
   function drawQuiet(panel, g, view, said, { fetched = false } = {}) {
     quietShown = { key: quietKey(g), view, said };
     const keep = QuietChat.keeper(panel);
-    // The open thread over the chat draws from the same feed.
+    // The open thread over the chat draws from the same feed, and the Threads button and list with it.
     drawReplies(g, view, said);
+    paintThreadsToggle(view);
+    drawThreadsList(g, view);
     const paired = QuietChat.pair(said, view.entries);
     const { sent } = paired;
     // No thread under the chat: its gw reply answers and never-confirmed messages show in it. A Chat thread's own messages stay in that thread.
@@ -2206,8 +2209,17 @@
       open.panel.dataset.drawn = drawn;
       const name = g.label || g.name;
       const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
-      const items = QuietChat.conversation(thread.entries, thread.waiting, { dayOf: dayHeading, sent, extra });
-      const rows = thread.first ? items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubbleNode(item, name, new Set(), voiceFrom, null, acker(g)))) : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
+      // The first message at the top, full width and named, then a line with the reply count, then the replies (David, 2026-12-01: it should be obvious what the thread is about).
+      const head = thread.first ? QuietChat.conversation([thread.first], [], { dayOf: dayHeading, sent }).filter((item) => !item.day) : [];
+      const items = QuietChat.conversation(thread.entries.slice(thread.first ? 1 : 0), thread.waiting, { dayOf: dayHeading, sent, extra });
+      const bubble = (item) => bubbleNode(item, name, new Set(), voiceFrom, null, acker(g));
+      const pinned = head.map((item) => {
+        const node = bubble(item);
+        node.classList.add("thread-root");
+        return node;
+      });
+      const divider = h("div", { class: "thread-divider", role: "separator" }, h("span", {}, n ? ChatThreads.count(n) : "No replies yet"));
+      const rows = thread.first ? [...pinned, divider, ...items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubble(item)))] : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
       if (working) rows.push(h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]));
       open.panel.replaceChildren(...rows);
       open.panel.scrollTop = open.panel.scrollHeight;
@@ -2226,8 +2238,72 @@
     }, ChatThreads.SEEN_AFTER_MS);
   }
 
+  /** The Threads list full screen over its chat: every thread with replies, newest first; one opens its thread (Slack's Threads). */
+  function openThreadsList(g) {
+    closeReplies({ focus: false });
+    const list = h("div", { class: "chat threads-list", role: "list", "aria-label": "Threads" });
+    const back = h("button", { type: "button", class: "replies-back", "aria-label": "Back to the chat", onclick: () => closeThreadsList() }, "‹ Chat");
+    const node = h("div", { class: "replies-view threads-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "threads-title" }, [h("div", { class: "replies-head" }, [back, h("h2", { id: "threads-title" }, "Threads")]), list]);
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") (e.preventDefault(), closeThreadsList());
+    });
+    threadsOpen = { key: quietKey(g), node, list };
+    sheet.append(node);
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body) body.inert = true;
+    drawThreadsList(g, quietShown?.key === quietKey(g) ? quietShown.view : null);
+    back.focus({ preventScroll: true });
+  }
+
+  /** One row per thread: who wrote its first message and its words, the newest reply, the count and time, a dot while it has replies not seen. */
+  function drawThreadsList(g, view) {
+    const open = threadsOpen;
+    if (!open || open.key !== quietKey(g)) return;
+    const name = g.label || g.name;
+    const who = (line) => (line.kind === "you" ? "You" : name);
+    const threads = ChatThreads.list(view);
+    const rows = threads.map((t) => {
+      const last = t.last && t.last.seq !== t.seq ? t.last : null;
+      return h("button", { type: "button", class: "threads-item", role: "listitem", "data-unread": t.unread > 0 ? "1" : null, onclick: () => openReplies(g, t.seq) }, [
+        h("span", { class: "threads-first" }, [t.unread > 0 ? h("span", { class: "bubble-unread", "aria-label": "New replies" }) : null, h("span", { class: "threads-who" }, who(t.first)), h("span", { class: "threads-text" }, t.first.text)]),
+        last ? h("span", { class: "threads-last" }, [h("span", { class: "threads-who" }, `${who(last)}:`), h("span", { class: "threads-text" }, last.text)]) : null,
+        h("span", { class: "threads-meta" }, [h("span", { class: "threads-count" }, ChatThreads.count(t.count)), t.lastAt ? h("time", { datetime: t.lastAt }, dayTime(t.lastAt)) : null, t.asking ? h("span", { class: "bubble-replies-flag" }, "Question waiting") : null]),
+      ]);
+    });
+    const drawn = JSON.stringify(threads.map((t) => [t.seq, t.count, t.unread, t.lastAt, t.asking, t.first.text, t.last?.text]));
+    if (open.list.dataset.drawn === drawn) return;
+    open.list.dataset.drawn = drawn;
+    open.list.replaceChildren(...(rows.length ? rows : [h("p", { class: "chat-empty" }, "No threads yet. Tap Reply on any message to start one; your Overlord answers each of your messages in its thread.")]));
+  }
+
+  /** Back to the chat from the Threads list. */
+  function closeThreadsList({ focus = true } = {}) {
+    const open = threadsOpen;
+    if (!open) return;
+    threadsOpen = null;
+    open.node.remove();
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body && !repliesOpen) body.inert = false;
+    if (focus) sheet.querySelector(".threads-toggle")?.focus({ preventScroll: true });
+  }
+
+  /** The header's Threads button: shown for a golemd that keeps threads, with how many have replies not seen yet. */
+  function paintThreadsToggle(view) {
+    const button = sheet.querySelector(".sheet-head .threads-toggle");
+    if (!button) return;
+    const n = ChatThreads.unread(view);
+    button.hidden = !ChatThreads.threaded(view);
+    button.classList.toggle("has-new", n > 0);
+    button.setAttribute("aria-label", n ? `Threads, ${n} with new replies` : "Threads");
+    const count = button.querySelector(".threads-toggle-count");
+    count.textContent = n ? String(n) : "";
+    count.hidden = !n;
+  }
+
   /** Back to the chat; focus: to the sheet's close button, so no keyboard comes up. */
   function closeReplies({ focus = true } = {}) {
+    // A thread opens in the Threads list's place, and the sheet closing closes both.
+    closeThreadsList({ focus: false });
     const open = repliesOpen;
     if (!open) return;
     repliesOpen = null;
@@ -2453,6 +2529,8 @@
         h("div", { class: "sheet-grip", "aria-hidden": "true" }),
         h("div", { class: "row" }, [
           h("div", { class: "grow" }, [h("h2", { id: "sheet-title" }, g.label || g.name), h("div", { class: "card-meta" }, golemMeta(g))]),
+          // Threads beside the Overlord's state, as Slack's: hidden until the feed shows it keeps threads.
+          quiet ? h("button", { type: "button", class: "threads-toggle", hidden: "", "aria-label": "Threads", onclick: () => openThreadsList(g) }, ["Threads", h("span", { class: "threads-toggle-count", hidden: "" })]) : null,
           pill(g.state, g),
           parts.chat ? h("button", { type: "button", class: "sheet-close sheet-x", "aria-label": "Close", onclick: closeSheet }, "✕") : null,
         ]),
@@ -2477,7 +2555,7 @@
       parts.closeButton ? h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")) : null,
     ]);
     // An open thread stays over its chat as the sheet draws again, untouched so its row keeps focus and the keyboard; another golem's sheet closes it.
-    const thread = repliesOpen && quiet && repliesOpen.key === quietKey(g) ? repliesOpen.node : null;
+    const thread = (repliesOpen && quiet && repliesOpen.key === quietKey(g) ? repliesOpen.node : null) || (threadsOpen && quiet && threadsOpen.key === quietKey(g) ? threadsOpen.node : null);
     if (thread) {
       for (const node of [...sheet.children]) if (node !== thread) node.remove();
       sheet.prepend(body);

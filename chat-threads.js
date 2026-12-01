@@ -39,8 +39,23 @@
   /** The reply row's words: "1 reply" or "4 replies". */
   const count = (n) => (n === 1 ? "1 reply" : `${n} replies`);
 
+  /** The Threads list, newest reply first: golemd's own when it sends one, else made from the summaries and the messages this record holds (an older golemd). */
+  function list(view) {
+    if (!threaded(view)) return [];
+    if (Array.isArray(view.threads)) return view.threads;
+    const bySeq = new Map([...Object.values(view.roots || {}), ...(view.entries || [])].map((e) => [e.seq, e]));
+    const line = (e) => e && { seq: e.seq, kind: e.kind, at: e.at, text: String(e.text || "") };
+    return Object.entries(view.replies)
+      .map(([seq, summary]) => ({ seq: Number(seq), ...summary, first: line(bySeq.get(Number(seq))), last: line(bySeq.get(summary.lastSeq)) }))
+      .filter((t) => t.first && t.count > 0)
+      .sort((a, b) => (b.lastSeq || 0) - (a.lastSeq || 0));
+  }
+
+  /** Threads with replies not seen yet: the Threads button's count. */
+  const unread = (view) => (!threaded(view) ? 0 : Number.isInteger(view.threadsUnread) ? view.threadsUnread : Object.values(view.replies).filter((r) => r && r.unread > 0).length);
+
   /** The newest reply the thread shows, what seen marks up to. */
   const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), 0);
 
-  return { threaded, main, of, rootOf, count, newest, SEEN_AFTER_MS, ACK_WORDS };
+  return { threaded, main, of, rootOf, count, newest, list, unread, SEEN_AFTER_MS, ACK_WORDS };
 });
