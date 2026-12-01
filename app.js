@@ -42,6 +42,7 @@
   let pollTimer = null;
   let sheetGolem = null; // the golem whose sheet is open
   let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
+  const acksSent = new Set(); // "<workshop>/<seq>": thumbs-ups this phone sent, pressed until golemd's acked mark comes
   let quietSeenFailedAt = 0; // a thread's read mark last failed (a golemd from before Mobile's mark): not tried again for SEEN_RETRY_MS
   const SEEN_RETRY_MS = 10 * 60e3;
   let sheetFocus = null; // the said id a push opened the sheet on: shown even when older than the last five
@@ -1997,8 +1998,42 @@
     ]);
   }
 
-  /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. */
-  function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null) {
+  /** 👍 on one of the Overlord's messages: pressed once golemd marks it acked or this phone sent one. */
+  function ackButton(b, onAck) {
+    const pressed = Boolean(b.acked || onAck.sent(b.seq));
+    return h("button", { type: "button", class: "bubble-ack", "aria-pressed": pressed ? "true" : "false", disabled: pressed, "aria-label": pressed ? "You gave this a thumbs-up" : "Thumbs-up: you saw this, no answer needed", onclick: (event) => onAck(b.seq, event.currentTarget) }, "👍");
+  }
+
+  /** A golem's chat's thumbs-up: sends one, and says which this phone already sent. */
+  function acker(g) {
+    const send = (seq, button) => sendAck(g, seq, button);
+    send.sent = (seq) => acksSent.has(`${g.workshopId}/${seq}`);
+    return send;
+  }
+
+  /** A thumbs-up on the Overlord's message seq: "Acknowledged" sealed with ack and its thread, so golemd files it there as needing no answer; golemd types nothing for a second one. */
+  async function sendAck(g, seq, button) {
+    const id = `${g.workshopId}/${seq}`;
+    if (acksSent.has(id)) return;
+    acksSent.add(id);
+    const pressed = (on) => button && ((button.disabled = on), button.setAttribute("aria-pressed", on ? "true" : "false"));
+    pressed(true);
+    const parent = ChatThreads.rootOf(quietShown?.view, seq);
+    try {
+      await withFaceId(async () => {
+        const acts = await sealerFor(g.workshopId);
+        if (!acts) throw new Error("This computer isn't approved yet.");
+        return api("POST", `/api/golems/${encodeURIComponent(g.workshopId)}/${encodeURIComponent(g.golemId)}/message`, sealedBody(acts, g.workshopId, "message", { golemId: g.golemId, text: ChatThreads.ACK_WORDS, parent, ack: seq }, `ack:${id}`, []));
+      });
+    } catch (error) {
+      acksSent.delete(id);
+      pressed(false);
+      toast(`Thumbs-up not sent. ${error.message}`, true);
+    }
+  }
+
+  /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. onAck: acker(g), the same. */
+  function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null, onAck = null) {
     if (b.kind === "notice") return noticeNode(b);
     if (b.kind === "ask") return askNode(b, name);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
@@ -2006,6 +2041,8 @@
       if (b.from === "desktop") meta.unshift(h("span", {}, "Desktop"));
       meta.push(h("span", { class: "bubble-state", "data-state": b.state }, BUBBLE_STATE[b.state] || b.state));
     } else if (b.took) meta.push(h("span", { class: "bubble-took" }, tookWords(b.took)));
+    // The Overlord's settled messages take a thumbs-up: one Acknowledged in its thread, then it stays pressed.
+    if (onAck && b.side === "them" && Number.isInteger(b.seq) && (b.kind === "orchestrator" || b.kind === "note")) meta.unshift(ackButton(b, onAck));
     const output = b.kind === "output";
     // Any settled message but a command or its output starts a thread.
     const threads = Boolean(onReply) && Number.isInteger(b.seq) && !output && !b.command && b.state !== "queued" && b.state !== "failed";
@@ -2013,6 +2050,8 @@
     const target = b.replyTo || (b.said?.id && !replied.has(b.said.id) ? b.said.id : null);
     return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target }, [
       h("span", { class: "sr-only" }, b.side === "me" ? "You:" : output ? "Command output:" : `${name}:`),
+      // Reply at the top as well as by the time, so a long message needs no scroll to reach one.
+      threads ? h("button", { type: "button", class: "bubble-reply-top", "aria-label": "Reply in thread", onclick: () => onReply(b.seq) }, "Reply") : null,
       b.kind === "note" ? h("div", { class: "bubble-tag" }, `Note from ${name}`) : null,
       b.answer ? h("div", { class: "bubble-tag" }, "Your answer") : null,
       // A photo this phone kept shows as its thumbnail; a file sent from another device, by name.
@@ -2039,6 +2078,7 @@
     const shown = ChatThreads.main(view, paired.waiting, [...paired.stray, ...QuietChat.replies(said, view.entries)]);
     const { waiting, extra } = shown;
     const onReply = ChatThreads.threaded(view) ? (seq) => openReplies(g, seq) : null;
+    const onAck = onReply ? acker(g) : null;
     // Nothing new: left as it is, so a selection or a scroll position survives a poll.
     const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
     const drawn = JSON.stringify([new Date().toDateString(), g.state, voiceFrom, Boolean(onReply), shown.entries, waiting, [...sent].map(([seq, s]) => [seq, s.id]), extra.map((e) => [e.at, e.replyTo || e.said?.id, e.text, e.said?.delivery]), view.entries.filter((e) => e.kind === "notice").map((e) => QuietChat.notice(e).label)]);
@@ -2051,7 +2091,7 @@
     // Each row keyed by what it draws, so a redraw builds only the rows that changed.
     const rows = items.map((item) => (item.day
       ? { key: `day|${item.day}`, make: () => h("div", { class: "chat-day" }, h("span", {}, item.day)) }
-      : { key: JSON.stringify({ ...item, said: item.said?.id, delivery: item.said?.delivery, error: item.said?.error, replied: replied.has(item.said?.id), voiceFrom, threads: Boolean(onReply) }), at: item.at, side: item.side, make: () => bubbleNode(item, name, replied, voiceFrom, onReply) }));
+      : { key: JSON.stringify({ ...item, said: item.said?.id, delivery: item.said?.delivery, error: item.said?.error, replied: replied.has(item.said?.id), voiceFrom, threads: Boolean(onReply), ackSent: Boolean(onAck?.sent(item.seq)) }), at: item.at, side: item.side, make: () => bubbleNode(item, name, replied, voiceFrom, onReply, onAck) }));
     if (!items.length) rows.push({ key: `empty|${name}`, make: () => h("p", { class: "chat-empty" }, `Nothing between you and ${name} yet.`) });
     if (g.working ?? g.state === "working") rows.push({ key: `typing|${name}`, make: () => h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]) });
     // The panel is not live (a redraw would read every bubble again): the newest reply is announced on its own.
@@ -2145,7 +2185,7 @@
       const name = g.label || g.name;
       const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
       const items = QuietChat.conversation(thread.entries, thread.waiting, { dayOf: dayHeading, sent, extra });
-      const rows = thread.first ? items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubbleNode(item, name, new Set(), voiceFrom))) : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
+      const rows = thread.first ? items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubbleNode(item, name, new Set(), voiceFrom, null, acker(g)))) : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
       if (working) rows.push(h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]));
       open.panel.replaceChildren(...rows);
       open.panel.scrollTop = open.panel.scrollHeight;

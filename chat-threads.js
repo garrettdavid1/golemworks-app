@@ -5,6 +5,8 @@
 })(typeof self !== "undefined" ? self : this, () => {
   // A thread's replies count as seen once it has shown this long, as the desktop's do.
   const SEEN_AFTER_MS = 1500;
+  // What a thumbs-up says in the message's thread, as golemd types it.
+  const ACK_WORDS = "Acknowledged";
 
   /** Whether the feed came from a golemd that keeps threads: only then does a message offer Reply, since an older one would drop the thread. */
   const threaded = (view) => Boolean(view && view.replies && typeof view.replies === "object");
@@ -40,5 +42,5 @@
   /** The newest reply the thread shows, what seen marks up to. */
   const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), 0);
 
-  return { threaded, main, of, rootOf, count, newest, SEEN_AFTER_MS };
+  return { threaded, main, of, rootOf, count, newest, SEEN_AFTER_MS, ACK_WORDS };
 });

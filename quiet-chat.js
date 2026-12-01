@@ -147,6 +147,8 @@
       if (Number.isInteger(entry.seq) && (side === "them" || !entry.queued)) bubble.seq = entry.seq;
       // A thread's first message: its reply count, newest time and unread (golemd's replySummary).
       if (entry.replies?.count) bubble.replies = entry.replies;
+      // The operator's thumbs-up on the Overlord's message (golemd's acked mark).
+      if (entry.acked) bubble.acked = true;
       if (side === "me") {
         bubble.state = entry.failed ? "failed" : entry.queued || entry.pending ? "queued" : entry.unconfirmed ? "unconfirmed" : "sent";
         bubble.from = entry.via === "mobile" ? "mobile" : "desktop";

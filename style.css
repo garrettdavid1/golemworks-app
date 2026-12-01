@@ -582,6 +582,15 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble-meta:has(.bubble-reply) { align-items: center; }
 .bubble-reply { margin: -6px auto -6px -6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .bubble-reply:hover, .bubble-reply:focus-visible { color: var(--accent); }
+/* The top Reply floats in the bubble's corner, the first line wrapping beside it; 32 px to tap. */
+.bubble-reply-top { float: right; min-height: 32px; margin: -7px -9px -6px 6px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bubble-reply-top:hover, .bubble-reply-top:focus-visible { color: var(--accent); }
+.bubble-reply-top ~ .bubble-meta { clear: both; }
+/* Thumbs-up beside Reply: gray until given, then in color on a pill, 32 px to tap. */
+.bubble-meta:has(.bubble-ack) { align-items: center; }
+.bubble-reply:has(+ .bubble-ack) { margin-right: 0; }
+.bubble-ack { margin: -6px auto -6px 0; min-width: 32px; min-height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 16px; background: none; font-size: 15px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .7; }
+.bubble-ack[aria-pressed="true"] { filter: none; opacity: 1; border-color: var(--border); background: var(--panel); cursor: default; }
 .bubble-replies { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 1px; padding: 4px 0 0; min-height: 28px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; width: 100%; }
 .bubble-replies time, .bubble-replies-flag { font-size: 12px; font-weight: 400; color: var(--muted); }
 .bubble-replies-flag { color: var(--waiting); }
