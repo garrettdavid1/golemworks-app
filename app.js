@@ -43,6 +43,7 @@
   let sheetGolem = null; // the golem whose sheet is open
   let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
   let threadsOpen = null; // the Threads list open over its sheet (openThreadsList): { key, node, list }
+  let searchOpen = null; // Search open over its sheet (openChatSearch): { key, g, node, field, status, list, ... }
   const acksSent = new Set(); // "<workshop>/<seq>": thumbs-ups this phone sent, pressed until golemd's acked mark comes
   let quietSeenFailedAt = 0; // a thread's read mark last failed (a golemd from before Mobile's mark): not tried again for SEEN_RETRY_MS
   const SEEN_RETRY_MS = 10 * 60e3;
@@ -1978,7 +1979,7 @@
 
   /** A question asked of him, as the desktop's Chat draws it: its options (the recommended one marked), then the pick and notes, or Waiting while open. */
   function askNode(b, name = "the golem") {
-    return h("div", { class: "bubble ask", "data-state": b.state }, [
+    return h("div", { class: "bubble ask", "data-state": b.state, "data-seq": Number.isInteger(b.seq) ? String(b.seq) : null }, [
       h("div", { class: "chat-ask-head" }, [h("span", { class: "chat-ask-tag" }, "Question"), h("span", { class: "chat-ask-state", "data-state": b.state }, ASK_STATE[b.state]), h("time", { datetime: b.at }, clockTime(b.at))]),
       readControls(`asked:${b.id || b.at}`, Speech.asked(b.questions), name, "question"),
       ...b.questions.map((q) => {
@@ -2071,7 +2072,7 @@
     const threads = Boolean(onReply) && Number.isInteger(b.seq) && !output && !b.command && b.state !== "queued" && b.state !== "failed";
     if (threads) meta.unshift(h("button", { type: "button", class: "bubble-reply", "aria-label": "Reply in thread", onclick: () => onReply(b.seq) }, "Reply"));
     const target = b.replyTo || (b.said?.id && !replied.has(b.said.id) ? b.said.id : null);
-    return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target }, [
+    return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target, "data-seq": Number.isInteger(b.seq) ? String(b.seq) : null }, [
       h("span", { class: "sr-only" }, b.side === "me" ? "You:" : output ? "Command output:" : `${name}:`),
       // Reply at the top as well as by the time, so a long message needs no scroll to reach one.
       threads ? h("button", { type: "button", class: "bubble-reply-top", "aria-label": "Reply in thread", onclick: () => onReply(b.seq) }, "Reply") : null,
@@ -2304,6 +2305,7 @@
   function closeReplies({ focus = true } = {}) {
     // A thread opens in the Threads list's place, and the sheet closing closes both.
     closeThreadsList({ focus: false });
+    closeChatSearch({ focus: false });
     const open = repliesOpen;
     if (!open) return;
     repliesOpen = null;
@@ -2312,6 +2314,150 @@
     const body = sheet.querySelector(":scope > .sheet-body");
     if (body) body.inert = false;
     if (focus) sheet.querySelector(".sheet-close")?.focus({ preventScroll: true });
+  }
+
+  // ---------- Chat search (public/chat-search.js): golemd searches its whole feed; the words and results pass the hub sealed ----------
+
+  const searchIcon = () => svg(["M10.5 4.5a6 6 0 1 1 0 12a6 6 0 0 1 0-12z", "m15 15 4.5 4.5"]);
+
+  /** Search full screen over its chat: a box, then the messages holding every word typed, newest first; one opens where it is. */
+  function openChatSearch(g) {
+    closeReplies({ focus: false });
+    const back = h("button", { type: "button", class: "replies-back", "aria-label": "Close search, back to the chat", onclick: () => closeChatSearch() }, "‹ Chat");
+    const field = h("input", { type: "search", class: "chat-search-box", placeholder: "Search Chat and threads", "aria-label": "Search Chat and threads", autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
+    const status = h("p", { class: "chat-search-status", role: "status" });
+    const list = h("div", { class: "chat threads-list chat-search-list", role: "list", "aria-label": "Search results" });
+    const reader = h("div", { class: "chat chat-search-reader", hidden: "" });
+    const node = h("div", { class: "replies-view threads-view chat-search-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "chat-search-title" }, [h("div", { class: "replies-head" }, [back, h("h2", { id: "chat-search-title" }, "Search")]), h("div", { class: "chat-search-field" }, field), status, list, reader]);
+    const open = { key: quietKey(g), g, node, field, status, list, reader, timer: null, asked: "", reading: null, failed: "", found: null };
+    field.addEventListener("input", () => {
+      clearTimeout(open.timer);
+      open.timer = setTimeout(() => runChatSearch(open), ChatSearch.WAIT_MS);
+      drawChatSearch(open);
+    });
+    field.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") (e.preventDefault(), runChatSearch(open));
+    });
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") (e.preventDefault(), closeChatSearch());
+    });
+    searchOpen = open;
+    sheet.append(node);
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body) body.inert = true;
+    drawChatSearch(open);
+    field.focus({ preventScroll: true });
+  }
+
+  /** golemd's results for what the box holds: the words sealed under a fresh id, the answer opened under the same; an answer for older words is dropped. */
+  async function runChatSearch(open) {
+    clearTimeout(open.timer);
+    open.timer = null;
+    const q = open.field.value.trim();
+    if (!q) {
+      Object.assign(open, { asked: "", failed: "", found: null });
+      return drawChatSearch(open);
+    }
+    Object.assign(open, { asked: q, reading: q, failed: "" });
+    drawChatSearch(open);
+    const { g } = open;
+    try {
+      const acts = await sealerFor(g.workshopId);
+      if (!acts) throw new Error("This device isn't approved yet: approve it from another device.");
+      const id = acts.uuid();
+      const got = await api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/search`, { id, sealed: acts.seal(g.workshopId, "chat-search", id, { q }) });
+      const found = await sealed.chatFound(feed?.accountId, g.workshopId, id, got);
+      if (open.asked === q) open.found = found;
+    } catch (error) {
+      if (open.asked === q) Object.assign(open, { found: null, failed: error.message });
+    } finally {
+      if (open.reading === q) open.reading = null;
+      if (searchOpen === open && open.asked === q) drawChatSearch(open);
+    }
+  }
+
+  /** The status line and one row per result: who, the snippet with the words marked, the time, and In a thread for a reply. */
+  function drawChatSearch(open) {
+    const typed = open.field.value.trim();
+    const words = ChatSearch.status({ typed, asked: open.asked, reading: open.reading, found: open.asked === typed ? open.found : null, failed: open.failed });
+    open.status.textContent = words;
+    open.status.hidden = !words || !open.reader.hidden;
+    const name = open.g.label || open.g.name;
+    const results = typed ? open.found?.results || [] : [];
+    const marked = open.found?.words || [];
+    open.list.replaceChildren(...results.map((r) =>
+      h("button", { type: "button", class: "threads-item chat-search-item", role: "listitem", "data-seq": String(r.seq), onclick: () => openSearchResult(open, r) }, [
+        h("span", { class: "threads-first" }, [h("span", { class: "threads-who" }, ChatSearch.who(r, name)), h("span", { class: "chat-search-snippet" }, ChatSearch.marks(r.snippet, marked).map((run) => (run.hit ? h("mark", {}, run.text) : run.text)))]),
+        h("span", { class: "threads-meta" }, [r.at ? h("time", { datetime: r.at }, dayTime(r.at)) : null, r.parent ? h("span", { class: "chat-search-where" }, "In a thread") : null]),
+      ])));
+  }
+
+  /** A result tapped: read here when this phone's chat does not hold it, else its thread or the chat, scrolled to it and marked a moment. */
+  function openSearchResult(open, r) {
+    const { g } = open;
+    const where = ChatSearch.target(r);
+    if (where === "reader") return readSearchResult(open, r);
+    if (where === "thread") {
+      openReplies(g, r.parent);
+      if (repliesOpen) revealBubble(repliesOpen.panel, r.seq);
+      return;
+    }
+    const panel = document.getElementById("sheet-quiet");
+    if (!panel?.querySelector(`[data-seq="${Number(r.seq)}"]`)) {
+      open.status.textContent = "That message isn't shown in the chat here.";
+      open.status.hidden = false;
+      return;
+    }
+    closeChatSearch({ focus: false });
+    revealBubble(panel, r.seq);
+  }
+
+  /** Scrolls the bubble for seq to the middle of panel and marks it a moment; false when it is not drawn there. */
+  function revealBubble(panel, seq) {
+    const node = panel.querySelector(`[data-seq="${Number(seq)}"]`);
+    if (!node) return false;
+    const to = Math.max(0, panel.scrollTop + node.getBoundingClientRect().top - panel.getBoundingClientRect().top - Math.max(0, (panel.clientHeight - node.offsetHeight) / 2));
+    // Through the chat's keeper, so a jump away from the end stops new messages pulling it back down.
+    if (panel.chatKeeper) panel.chatKeeper.jump(to);
+    else panel.scrollTop = to;
+    node.classList.remove("chat-found");
+    void node.offsetWidth; // the same one found again marks again
+    node.classList.add("chat-found");
+    setTimeout(() => node.classList.remove("chat-found"), ChatSearch.FOUND_MS);
+    return true;
+  }
+
+  /** A result this phone's chat does not hold: its words, rendered as Chat renders a message, in place of the results. */
+  function readSearchResult(open, r) {
+    const name = open.g.label || open.g.name;
+    const back = h("button", { type: "button", class: "replies-back", onclick: () => closeSearchReader(open) }, "‹ Results");
+    const meta = h("p", { class: "threads-meta" }, [h("span", { class: "threads-who" }, ChatSearch.who(r, name)), r.at ? h("time", { datetime: r.at }, dayTime(r.at)) : null, r.parent ? h("span", { class: "chat-search-where" }, "In a thread") : null]);
+    open.reader.replaceChildren(back, meta, h("p", { class: "note" }, "Older than the chat Mobile holds here."), bubbleText(r.text));
+    for (const part of [open.node.querySelector(".chat-search-field"), open.status, open.list]) part.hidden = true;
+    open.reader.hidden = false;
+    back.focus({ preventScroll: true });
+  }
+
+  /** Back to the results from a result read in place. */
+  function closeSearchReader(open) {
+    open.reader.hidden = true;
+    open.reader.replaceChildren();
+    open.node.querySelector(".chat-search-field").hidden = false;
+    open.list.hidden = false;
+    drawChatSearch(open);
+    open.field.focus({ preventScroll: true });
+  }
+
+  /** Back to the chat from Search; focus: to its button in the sheet head. */
+  function closeChatSearch({ focus = true } = {}) {
+    const open = searchOpen;
+    if (!open) return;
+    searchOpen = null;
+    clearTimeout(open.timer);
+    open.node.remove();
+    const body = sheet.querySelector(":scope > .sheet-body");
+    if (body && !repliesOpen && !threadsOpen) body.inert = false;
+    if (focus) sheet.querySelector(".chat-search-toggle")?.focus({ preventScroll: true });
   }
 
   // Where he left each chat on this phone (rule 4): at the end or not, the newest bubble he had on screen, the row at the top of his view.
@@ -2531,6 +2677,7 @@
           h("div", { class: "grow" }, [h("h2", { id: "sheet-title" }, g.label || g.name), h("div", { class: "card-meta" }, golemMeta(g))]),
           // Threads beside the Overlord's state, as Slack's: hidden until the feed shows it keeps threads.
           quiet ? h("button", { type: "button", class: "threads-toggle", hidden: "", "aria-label": "Threads", onclick: () => openThreadsList(g) }, ["Threads", h("span", { class: "threads-toggle-count", hidden: "" })]) : null,
+          quiet ? h("button", { type: "button", class: "chat-search-toggle", "aria-label": "Search the chat", onclick: () => openChatSearch(g) }, searchIcon()) : null,
           pill(g.state, g),
           parts.chat ? h("button", { type: "button", class: "sheet-close sheet-x", "aria-label": "Close", onclick: closeSheet }, "✕") : null,
         ]),
@@ -2555,7 +2702,7 @@
       parts.closeButton ? h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")) : null,
     ]);
     // An open thread stays over its chat as the sheet draws again, untouched so its row keeps focus and the keyboard; another golem's sheet closes it.
-    const thread = (repliesOpen && quiet && repliesOpen.key === quietKey(g) ? repliesOpen.node : null) || (threadsOpen && quiet && threadsOpen.key === quietKey(g) ? threadsOpen.node : null);
+    const thread = (repliesOpen && quiet && repliesOpen.key === quietKey(g) ? repliesOpen.node : null) || (threadsOpen && quiet && threadsOpen.key === quietKey(g) ? threadsOpen.node : null) || (searchOpen && quiet && searchOpen.key === quietKey(g) ? searchOpen.node : null);
     if (thread) {
       for (const node of [...sheet.children]) if (node !== thread) node.remove();
       sheet.prepend(body);

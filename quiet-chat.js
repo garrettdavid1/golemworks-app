@@ -121,7 +121,7 @@
         if (!count(entry.questions)) continue;
         const label = dayOf(entry.at);
         if (label !== day) (out.push({ day: label }), (day = label));
-        out.push({ side: "center", kind: "ask", at: entry.at, id: entry.id, questions: entry.questions, state: entry.open ? "open" : entry.dismissed ? "dismissed" : "answered", first: true, last: true });
+        out.push({ side: "center", kind: "ask", seq: entry.seq, at: entry.at, id: entry.id, questions: entry.questions, state: entry.open ? "open" : entry.dismissed ? "dismissed" : "answered", first: true, last: true });
         prev = null;
         continue;
       }

@@ -625,6 +625,25 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .threads-toggle[hidden] { display: none; }
 .threads-toggle-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 12px; }
 .threads-toggle-count[hidden] { display: none; }
+/* Search over the chat: the sheet head's magnifier, a box, the status line and the results as the Threads list draws its rows. */
+.chat-search-toggle { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+.chat-search-toggle .attach-icon { width: 18px; height: 18px; stroke-width: 2.2; }
+.chat-search-view [hidden] { display: none; }
+.chat-search-field { padding: 2px 0 8px; }
+/* 16px, so Safari does not zoom in on the box. */
+.chat-search-box { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }
+.chat-search-box:focus { outline: none; border-color: var(--accent); }
+.chat-search-status { margin: 0 4px 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.chat-search-snippet { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.chat-search-snippet mark { background: var(--accent-glow); color: inherit; border-radius: 2px; padding: 0 1px; }
+.chat-search-where { color: var(--accent); font-weight: 700; }
+.chat-search-reader { gap: 8px; padding: 6px 12px 12px; }
+.replies-view .chat-search-reader > :first-child { margin-top: 0; align-self: flex-start; }
+.chat-search-reader .bubble-text { overflow-wrap: anywhere; }
+/* A message jumped to from Search, marked a moment. */
+.bubble.chat-found { animation: chat-found 2s ease-out; }
+@keyframes chat-found { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .bubble.chat-found { animation-timing-function: steps(1, end); } }
 .chat-composer { display: flex; align-items: flex-end; gap: 8px; }
 .answer .chat-composer textarea { flex: 1; min-height: 44px; max-height: 140px; resize: none; border-radius: 22px; padding: 11px 16px; }
 .chat-send { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }

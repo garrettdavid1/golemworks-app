@@ -97,8 +97,8 @@
       const { body, seq } = E.decryptRecord(held.accountKeys, { accountId, workshopId, kind, id }, record);
       const key = JSON.stringify([accountId, workshopId, kind, id]);
       if (seen[key] > seq) throw Object.assign(new Error(`an older copy of this ${kind} (seq ${seq}, newest seen ${seen[key]})`), { code: "rolled-back" });
-      // A piece of audio is checked by its from, not remembered: one entry per reply played would pile up.
-      if (kind !== "speech" && seen[key] !== seq) {
+      // A piece of audio is checked by its from, and a search's results by their own id, not remembered: one entry each would pile up.
+      if (kind !== "speech" && kind !== "chat-found" && seen[key] !== seq) {
         seen[key] = seq;
         remember();
       }
@@ -260,6 +260,27 @@
       return { next: body.next, done: body.done === true, data: body.data };
     }
 
+    /** golemd's Chat search results for the search sealed under id: { query, words, results, more }, a result it cannot use dropped. */
+    async function chatFound(accountId, workshopId, id, got) {
+      if (!got?.sealed) throw new Error("the hub sent these results in a form Mobile here can't check");
+      const body = open(await keys(), accountId, workshopId, "chat-found", id, got.sealed);
+      const words = (value) => (typeof value === "string" ? value : "");
+      const results = list(body?.results)
+        .filter((r) => r && typeof r === "object" && Number.isSafeInteger(r.seq) && r.seq > 0 && typeof r.kind === "string")
+        .map((r) => ({
+          seq: r.seq,
+          kind: r.kind,
+          at: typeof r.at === "string" && Number.isFinite(Date.parse(r.at)) ? r.at : null,
+          snippet: words(r.snippet),
+          ...(Number.isSafeInteger(r.parent) && r.parent > 0 ? { parent: r.parent } : {}),
+          ...(typeof r.via === "string" ? { via: r.via } : {}),
+          ...(r.note === true ? { note: true } : {}),
+          // Only for a message this phone's chat does not hold: read here in its place.
+          ...(typeof r.text === "string" ? { text: r.text } : {}),
+        }));
+      return { query: words(body?.query), words: list(body?.words).filter((w) => typeof w === "string" && w), results, more: body?.more === true };
+    }
+
     /** Waiting on you with the sealed workshops' items (from the opened feed) ranked in among the hub's. */
     function waiting(view, opened) {
       const sealedOnes = list(opened?.workshops).filter((w) => w.sealed && w.waiting?.length);
@@ -271,7 +292,7 @@
       return { ...view, ...sections(items) };
     }
 
-    return { feed, history, quiet, commands, artifacts, artifactText, speech, waiting, wasSealed };
+    return { feed, history, quiet, commands, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
   }
 
   return { create, sections, fromTasks, withTasks };
