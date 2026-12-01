@@ -62,6 +62,7 @@
   let dragging = false; // an overlord being dragged to a new rank
   let subscribed = null; // this phone's push subscription: null not checked yet, then true or false
   let doneOpen = false; // the Golems list's Done group, opened by David
+  const ROUTINES_OPEN_KEY = "gwh-routines-open"; // the Routine Golems group, "1" once opened on this phone
   let boardView = "active"; // which of the desktop Board's views Golems shows: active, standby or completed
   let focus = null; // { key, sheet } from a push's link: the golem card to bring into view, or its sheet to open
   let bannerLater = false; // the encryption banner's Later: hidden until the page reloads
@@ -1377,7 +1378,6 @@
     const doing = new Set(routines.filter(({ routine }) => routine.golem).map(({ routine, workshop }) => `${workshop.id}/${routine.golem}`));
     const listed = (pane) => doing.has(`${pane.workshopId}/${pane.name}`);
     const watchers = shown.filter(({ pane }) => pane.watch && !listed(pane));
-    if (routines.length || watchers.length) out.push(h("h3", { class: "subgroup" }, "Routine Golems"), h("div", { class: "watcher-list" }, [...routines.map(({ routine, workshop }) => routineRow(routine, workshop, shown)), ...watchers.map(({ pane }) => watcherRow(pane))]));
     const golems = shown.filter(({ pane }) => !pane.watch).sort((a, b) => byRank(a.pane, b.pane));
     // A done golem waits in a closed group at the bottom, never above one still at work.
     const done = golems.filter(({ pane }) => pane.state === "done");
@@ -1385,7 +1385,29 @@
     if (busy.length) out.push(...busy.map(({ pane, ghost }) => card(pane, ghost)));
     else if (!done.length) out.push(h("div", { class: "empty" }, [h("strong", {}, "No golems"), "Nothing matches these filters."]));
     if (done.length) out.push(doneGroup(done));
+    if (routines.length || watchers.length) out.push(routineGroup([...routines.map(({ routine, workshop }) => routineRow(routine, workshop, shown)), ...watchers.map(({ pane }) => watcherRow(pane))]));
     return out;
+  }
+
+  /** Which Routine Golems rows show: all when open, and closed only the red ones (needs you, or a failed last run), so nothing to act on hides. */
+  function routinesShown(healths, open) {
+    const needing = healths.map((health, i) => (health === "blocked" ? i : -1)).filter((i) => i >= 0);
+    return { count: healths.length, needing: needing.length, shown: open ? healths.map((_, i) => i) : needing };
+  }
+
+  /** The Routine Golems at the foot of Active, as on the desktop Board: closed at first, this phone keeps the choice. */
+  function routineGroup(rows) {
+    const open = localStorage.getItem(ROUTINES_OPEN_KEY) === "1";
+    const view = routinesShown(rows.map((row) => row.dataset.health), open);
+    const toggle = () => {
+      localStorage.setItem(ROUTINES_OPEN_KEY, open ? "0" : "1");
+      render();
+    };
+    const title = [`Routine Golems · ${view.count}`, view.needing ? `${view.needing} needs you` : ""].filter(Boolean).join(" · ");
+    return h("section", { class: `routine-group${open ? " open" : ""}` }, [
+      h("h3", { class: "subgroup" }, h("button", { type: "button", class: "group-toggle", "aria-expanded": String(open), onclick: toggle }, title)),
+      view.shown.length ? h("div", { class: "watcher-list" }, view.shown.map((i) => rows[i])) : null,
+    ]);
   }
 
   /** A saved routine golem: how its last run went, when it runs next, and Run now and Pause or Resume (Face ID). */
