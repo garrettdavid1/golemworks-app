@@ -383,6 +383,7 @@
   const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
   let keptDb = null;
   const kept = new Map(); // "<said id>:<n>" -> { name, type, url } once read this session
+  const keptWaiting = new Map(); // "<said id>:<n>" -> resolves of chips drawn before this phone kept that file
   function openKept() {
     keptDb ||= new Promise((resolve) => {
       try {
@@ -404,6 +405,14 @@
   /** After a send: each file under its said id and place, for 30 days. Storage refused (a private window) keeps nothing. */
   async function keepSent(saidId, list) {
     if (!saidId || !list?.length) return;
+    // This session has them at once: a chip drawn while the send was on its way (its bubble Queued) shows the photo now.
+    list.forEach((a, i) => {
+      const key = `${saidId}:${i}`;
+      const file = { name: a.file.name, type: a.file.type || "", url: URL.createObjectURL(a.file) };
+      kept.set(key, file);
+      for (const resolve of keptWaiting.get(key) || []) resolve(file);
+      keptWaiting.delete(key);
+    });
     const db = await openKept();
     if (!db) return;
     try {
@@ -421,9 +430,14 @@
     try {
       entry = db && (await done(db.transaction("files").objectStore("files").get(key)));
     } catch {}
+    if (kept.has(key)) return kept.get(key); // kept by a send while this read was out
     const file = entry?.bytes ? { name: entry.name, type: entry.type, url: URL.createObjectURL(new Blob([entry.bytes], { type: entry.type })) } : null;
-    kept.set(key, file);
-    return file;
+    if (file) {
+      kept.set(key, file);
+      return file;
+    }
+    // Not kept (yet): a send from this phone still on its way keeps it (keepSent); another device's file never comes, and its chip stays a name.
+    return new Promise((resolve) => keptWaiting.set(key, [...(keptWaiting.get(key) || []), resolve]));
   }
 
   /** Copies past 30 days go, once a session. */
@@ -1779,6 +1793,8 @@
           box.value = "";
           box.style.height = "";
           for (const control of form.querySelectorAll("button, textarea")) control.disabled = false;
+          // The sent files' chips go with them: the row is made again, empty (repliesForm keeps a row it already made).
+          if (repliesOpen?.root === parent) repliesOpen.formMark = null;
           // The golem as the newest feed has it: the row may be older than the sheet.
           return openGolem(allPanes(feed).find((p) => p.workshopId === g.workshopId && p.golemId === g.golemId) || g);
         }
