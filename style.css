@@ -617,6 +617,7 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .threads-first .bubble-unread { align-self: center; }
 .threads-who { flex: none; color: var(--muted); font-size: 13px; font-weight: 700; }
 .threads-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-name .threads-text { font-weight: 600; }
 .threads-last { color: var(--muted); font-size: 14px; }
 .threads-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
 .threads-count { color: var(--accent); font-weight: 700; }

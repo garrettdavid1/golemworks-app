@@ -2272,7 +2272,7 @@
     back.focus({ preventScroll: true });
   }
 
-  /** One row per thread: who wrote its first message and its words, the newest reply, the count and time, a dot while it has replies not seen. */
+  /** One row per thread: its title (else who wrote its first message and its words), the newest reply, the count and time, a dot while it has replies not seen. */
   function drawThreadsList(g, view) {
     const open = threadsOpen;
     if (!open || open.key !== quietKey(g)) return;
@@ -2282,12 +2282,15 @@
     const rows = threads.map((t) => {
       const last = t.last && t.last.seq !== t.seq ? t.last : null;
       return h("button", { type: "button", class: "threads-item", role: "listitem", "data-unread": t.unread > 0 ? "1" : null, onclick: () => openReplies(g, t.seq) }, [
-        h("span", { class: "threads-first" }, [t.unread > 0 ? h("span", { class: "bubble-unread", "aria-label": "New replies" }) : null, h("span", { class: "threads-who" }, who(t.first)), h("span", { class: "threads-text" }, t.first.text)]),
+        // A title golemd had a cheap model write heads the row; a thread with none yet shows its first message.
+        t.title
+          ? h("span", { class: "threads-first threads-name" }, [t.unread > 0 ? h("span", { class: "bubble-unread", "aria-label": "New replies" }) : null, h("span", { class: "threads-text" }, t.title)])
+          : h("span", { class: "threads-first" }, [t.unread > 0 ? h("span", { class: "bubble-unread", "aria-label": "New replies" }) : null, h("span", { class: "threads-who" }, who(t.first)), h("span", { class: "threads-text" }, t.first.text)]),
         last ? h("span", { class: "threads-last" }, [h("span", { class: "threads-who" }, `${who(last)}:`), h("span", { class: "threads-text" }, last.text)]) : null,
         h("span", { class: "threads-meta" }, [h("span", { class: "threads-count" }, ChatThreads.count(t.count)), t.lastAt ? h("time", { datetime: t.lastAt }, dayTime(t.lastAt)) : null, t.asking ? h("span", { class: "bubble-replies-flag" }, "Question waiting") : null]),
       ]);
     });
-    const drawn = JSON.stringify(threads.map((t) => [t.seq, t.count, t.unread, t.lastAt, t.asking, t.first.text, t.last?.text]));
+    const drawn = JSON.stringify(threads.map((t) => [t.seq, t.count, t.unread, t.lastAt, t.asking, t.title, t.first.text, t.last?.text]));
     if (open.list.dataset.drawn === drawn) return;
     open.list.dataset.drawn = drawn;
     open.list.replaceChildren(...(rows.length ? rows : [h("p", { class: "chat-empty" }, "No threads yet. Tap Reply on any message to start one; your Overlord answers each of your messages in its thread.")]));
