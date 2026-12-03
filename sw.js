@@ -10,6 +10,19 @@ importScripts("/push-open.js");
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// The app's own files are revalidated every load, so the first open after a release runs it (README "App builds").
+const FRESH_DESTINATIONS = ["document", "script", "style", "manifest", "worker", ""];
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || !FRESH_DESTINATIONS.includes(request.destination)) return;
+  // A navigation's Request cannot be copied with options, so it is asked for again by address; a redirect goes back to the browser as one.
+  const fresh = request.mode === "navigate" ? new Request(url.href, { cache: "no-cache", credentials: "same-origin", redirect: "manual" }) : new Request(request, { cache: "no-cache" });
+  // Offline, the browser's own request still gets what its HTTP cache holds.
+  event.respondWith(fetch(fresh).catch(() => fetch(request)));
+});
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {

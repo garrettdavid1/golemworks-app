@@ -4470,7 +4470,28 @@
     if (hash === location.hash) me?.signedIn && route();
     else location.hash = hash;
   });
+  // Released means running here (public/app-build.js): opened or resumed on an older build, the page reloads into the served one, then tells the hub what it runs.
+  let buildCheck = null;
+  function checkBuild() {
+    if (DESKTOP || typeof AppBuild === "undefined" || buildCheck) return;
+    const standalone = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+    const report = (body) => (me?.signedIn ? api("POST", "/api/app-build", body) : null);
+    buildCheck = AppBuild.check({ document, location, fetch: (...args) => fetch(...args), storage: sessionStorage, serviceWorker: navigator.serviceWorker, hosted: Boolean(HUB), standalone, report, busy: buildBusy })
+      .then((result) => {
+        if (!result?.deferred || idleWait) return;
+        idleWait = AppBuild.whenIdle(buildBusy).then(() => ((idleWait = null), checkBuild()));
+      })
+      .catch(() => {})
+      .finally(() => (buildCheck = null));
+  }
+  let idleWait = null;
+  /** Why a new build must not reload the page yet: the page's own state (AppBuild.pageBusy), or a draft or attachment held off screen, which lives only in memory. */
+  function buildBusy() {
+    const unsent = [...drafts.values()].some((d) => Number.isInteger(d?.option) || d?.picks?.some((p) => p?.length) || Boolean(d?.text?.trim()));
+    return AppBuild.pageBusy(document) || (unsent ? "unsent draft" : null) || ([...attached.values()].some((list) => list?.length) ? "unsent attachment" : null);
+  }
   document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkBuild();
     if (document.visibilityState !== "visible" || !me?.signedIn) return;
     (landingUntil = Date.now() + LANDING_MS), load().then(schedule);
     // A device step whose live event came while the page was away shows on return, not only after a reload.
@@ -4483,7 +4504,8 @@
     else if (!sheet.hidden) closeSheet();
   });
   pruneKept();
-  if (!DESKTOP && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // updateViaCache none: the worker's imports are fetched fresh too, so a new build's worker is whole on the first open.
+  if (!DESKTOP && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
   if (!DESKTOP && typeof Frame !== "undefined") Frame.start({ header: document.querySelector(".top"), onOverlords: () => screen === "overlords" && Boolean(me?.signedIn) });
-  start();
+  start().finally(checkBuild);
 })();
