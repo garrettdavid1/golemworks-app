@@ -1175,8 +1175,8 @@
         const payload = acts ? { ...sealedBody(acts, ask.workshopId, "answer", { askId: ask.askId || ask.id, golemId: ask.golemId, ...body, ...label, ...part }, files, ids), ...part } : { ...body, ...part, ...(ids.length ? { attachments: ids } : {}) };
         return api("POST", `/api/asks/${encodeURIComponent(ask.workshopId)}/${encodeURIComponent(ask.askId || ask.id)}/answer`, payload);
       });
-      // Held, not delivered: the words come back to the card if it does not go.
-      if (out.queued) heldDrafts.set(askKey, draft);
+      // Held, or sent without golemd's word: the words come back to the card if it does not go.
+      if (out.queued || out.unconfirmed) heldDrafts.set(askKey, draft);
       drafts.delete(key);
       await keepSent(out.said, attached.get(files));
       clearAttached(files);
@@ -1981,6 +1981,7 @@
   const heldAsks = new Set();
   const reopenedAsks = new Set();
   const answeredAsks = new Map(); // ask key -> when this phone answered it
+  const seenReopened = new Set(); // "<ask key>@<at>" of feed.reopened already applied
   const inFlight = new Set(); // ask keys whose answer is still going: their chat's message row waits
   const answerGoing = (g) => chatAsks(g).some((a) => [...inFlight].some((key) => key.replace(/~d$/, "") === askKeyOf(a)));
   const landedAsks = new Set();
@@ -2015,6 +2016,8 @@
       if (heldDrafts.has(key) && !drafts.has(key)) drafts.set(key, heldDrafts.get(key));
       heldDrafts.delete(key);
     }
+    // An answer golemd never confirmed that did not land (refused late, or the desktop restarted): open again, saying why.
+    Reopened.apply(feed?.reopened, { keyOf: unsentKey, seen: seenReopened, marks: answeredAsks, held: heldDrafts, drafts, errors: sendErrors });
     for (const a of feed?.asks || []) {
       const held = unsentOf(a);
       // Still waiting: answered, on every phone.
@@ -2027,7 +2030,7 @@
   function pruneAskMarks() {
     const live = new Set((feed?.asks || []).map(askKeyOf));
     // A queue item of a several-question menu is keyed "<ask>~<n>": it lives while its ask does.
-    for (const marks of [heldAsks, reopenedAsks, answeredAsks]) for (const key of [...marks.keys()]) if (!live.has(key.replace(/~\d$/, ""))) marks.delete(key);
+    for (const marks of [heldAsks, reopenedAsks, answeredAsks, heldDrafts]) for (const key of [...marks.keys()]) if (!live.has(key.replace(/~\d$/, ""))) marks.delete(key);
   }
   // The chat's needs as drawn, so a refresh that changes them draws the sheet again.
   const needsMark = (g) => chatAsks(g).map((a) => `${a.id}:${(a.heldParts || []).join(".")}:${a.answeredAt || ""}:${a.waitedAt || ""}:${answeredAsks.has(askKeyOf(a))}:${gone(a)}:${Boolean(a.stale)}:${unsentOf(a)?.state || ""}`).join("|") + `#${golemOf(g.workshopId, g.golemId)?.needsYou || ""}#${answerGoing(g)}#${(feed?.workshops?.find((w) => w.id === g.workshopId)?.parked || []).map((p) => p.id).join(",")}`;
