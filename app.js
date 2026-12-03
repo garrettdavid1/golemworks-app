@@ -2072,8 +2072,8 @@
     }
   }
 
-  /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. onAck: acker(g), the same. */
-  function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null, onAck = null) {
+  /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. onAck: acker(g), the same. onUnread(seq): Mark unread, in a thread only. */
+  function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null, onAck = null, onUnread = null) {
     if (b.kind === "notice") return noticeNode(b);
     if (b.kind === "ask") return askNode(b, name);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
@@ -2087,6 +2087,8 @@
     // Any settled message but a command or its output starts a thread.
     const threads = Boolean(onReply) && Number.isInteger(b.seq) && !output && !b.command && b.state !== "queued" && b.state !== "failed";
     if (threads) meta.unshift(h("button", { type: "button", class: "bubble-reply", "aria-label": "Reply in thread", onclick: () => onReply(b.seq) }, "Reply"));
+    // In a thread, a settled message can be marked unread: the thread shows its dot again until it is opened.
+    if (onUnread && Number.isInteger(b.seq) && !output && !b.command && b.state !== "queued" && b.state !== "failed") meta.unshift(h("button", { type: "button", class: "bubble-mark-unread", "aria-label": "Mark unread: the thread shows as unread until you open it again", onclick: (e) => ((e.currentTarget.disabled = true), onUnread(b.seq, e.currentTarget)) }, "Mark unread"));
     const target = b.replyTo || (b.said?.id && !replied.has(b.said.id) ? b.said.id : null);
     return h("div", { class: `bubble ${b.side}${b.kind === "note" ? " note" : output ? " output" : b.command ? " command" : ""}${b.first ? " first" : ""}${b.last ? " last" : ""}`, "data-state": b.state || null, "data-said": target, "data-seq": Number.isInteger(b.seq) ? String(b.seq) : null }, [
       h("span", { class: "sr-only" }, b.side === "me" ? "You:" : output ? "Command output:" : `${name}:`),
@@ -2221,7 +2223,9 @@
     const n = thread.summary?.count || 0;
     open.title.textContent = n ? `Thread · ${ChatThreads.count(n)}` : "Thread";
     const working = Boolean(thread.summary?.working);
-    const drawn = JSON.stringify([new Date().toDateString(), view.voice, thread.entries, working, thread.waiting.map((w) => [w.at, w.text, w.said?.id, w.said?.delivery]), extra.map((e) => [e.at, e.said?.id, e.said?.delivery]), [...sent].map(([seq, s]) => [seq, s.id])]);
+    // Mark unread: only a golemd that takes quiet-unread says marksUnread (an older one drops it unanswered), and it marks only a thread with replies.
+    const unreadable = Boolean(view.marksUnread) && n > 0;
+    const drawn = JSON.stringify([new Date().toDateString(), view.voice, thread.entries, working, unreadable, thread.waiting.map((w) => [w.at, w.text, w.said?.id, w.said?.delivery]), extra.map((e) => [e.at, e.said?.id, e.said?.delivery]), [...sent].map(([seq, s]) => [seq, s.id])]);
     if (open.panel.dataset.drawn !== drawn) {
       open.panel.dataset.drawn = drawn;
       const name = g.label || g.name;
@@ -2229,7 +2233,7 @@
       // The first message at the top, full width and named, then a line with the reply count, then the replies (David, 2026-12-01: it should be obvious what the thread is about).
       const head = thread.first ? QuietChat.conversation([thread.first], [], { dayOf: dayHeading, sent }).filter((item) => !item.day) : [];
       const items = QuietChat.conversation(thread.entries.slice(thread.first ? 1 : 0), thread.waiting, { dayOf: dayHeading, sent, extra });
-      const bubble = (item) => bubbleNode(item, name, new Set(), voiceFrom, null, acker(g));
+      const bubble = (item) => bubbleNode(item, name, new Set(), voiceFrom, null, acker(g), unreadable ? (seq, button) => markUnread(g, seq, button) : null);
       const pinned = head.map((item) => {
         const node = bubble(item);
         node.classList.add("thread-root");
@@ -2247,7 +2251,7 @@
       open.heard = heard || "";
     }
     // Seen once it has shown a moment with the app in view, up to the newest reply drawn; a count already running is kept. A golemd that turned it down is not asked again for a while.
-    if (!thread.summary?.unread || open.seenTimer || Date.now() - quietSeenFailedAt < SEEN_RETRY_MS) return;
+    if (!thread.summary?.unread || open.seenTimer || open.markedUnread || Date.now() - quietSeenFailedAt < SEEN_RETRY_MS) return;
     open.seenTimer = setTimeout(() => {
       open.seenTimer = null;
       if (repliesOpen !== open || !open.node.isConnected || sheet.hidden || document.visibilityState !== "visible") return;
@@ -2255,12 +2259,35 @@
     }, ChatThreads.SEEN_AFTER_MS);
   }
 
-  /** The Threads list full screen over its chat: every thread with replies, newest first; one opens its thread (Slack's Threads). */
+  /** Mark unread on a message in the open thread: golemd's read state, so the computer agrees; the thread closes, so its seen count does not read it again at once. */
+  function markUnread(g, seq, button) {
+    const open = repliesOpen;
+    // Marked: no seen mark from this view, even if the record showing it unread lands first.
+    if (open) open.markedUnread = true;
+    if (open?.seenTimer) (clearTimeout(open.seenTimer), (open.seenTimer = null));
+    api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/unread`, { seq })
+      .then(() => repliesOpen === open && closeReplies())
+      .catch((err) => {
+        if (open) open.markedUnread = false;
+        if (button) button.disabled = false;
+        toast(`Couldn't mark it unread: ${err.message}`, true);
+      });
+  }
+
+  // The Threads list's order and filter, remembered on this phone (ChatThreads.viewPrefs).
+  const threadsView = ChatThreads.viewPrefs(localStorage);
+
+  /** The Threads list full screen over its chat: every thread with replies, latest message first unless the phone chose otherwise; one opens its thread (Slack's Threads). */
   function openThreadsList(g) {
     closeReplies({ focus: false });
     const list = h("div", { class: "chat threads-list", role: "list", "aria-label": "Threads" });
     const back = h("button", { type: "button", class: "replies-back", "aria-label": "Back to the chat", onclick: () => closeThreadsList() }, "‹ Chat");
-    const node = h("div", { class: "replies-view threads-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "threads-title" }, [h("div", { class: "replies-head" }, [back, h("h2", { id: "threads-title" }, "Threads")]), list]);
+    const redraw = () => drawThreadsList(g, quietShown?.key === quietKey(g) ? quietShown.view : null);
+    const sort = h("select", { class: "threads-sort", "aria-label": "Sort threads", onchange: () => (threadsView.set({ sort: sort.value }), redraw()) }, [h("option", { value: "latest" }, "Latest message"), h("option", { value: "started" }, "Newest thread")]);
+    sort.value = threadsView.get().sort;
+    const unreadOnly = h("button", { type: "button", class: "threads-unread-only", "aria-pressed": String(threadsView.get().unreadOnly), onclick: () => (unreadOnly.setAttribute("aria-pressed", String(threadsView.set({ unreadOnly: !threadsView.get().unreadOnly }).unreadOnly)), redraw()) }, "Unread only");
+    const bar = h("div", { class: "threads-bar" }, [sort, unreadOnly]);
+    const node = h("div", { class: "replies-view threads-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "threads-title" }, [h("div", { class: "replies-head" }, [back, h("h2", { id: "threads-title" }, "Threads")]), bar, list]);
     node.addEventListener("keydown", (e) => {
       if (e.key === "Escape") (e.preventDefault(), closeThreadsList());
     });
@@ -2272,13 +2299,15 @@
     back.focus({ preventScroll: true });
   }
 
-  /** One row per thread: its title (else who wrote its first message and its words), the newest reply, the count and time, a dot while it has replies not seen. */
+  /** One row per thread, in the order and filter chosen: its title (else who wrote its first message and its words), the newest reply, the count and time, a dot while it has replies not seen. */
   function drawThreadsList(g, view) {
     const open = threadsOpen;
     if (!open || open.key !== quietKey(g)) return;
     const name = g.label || g.name;
     const who = (line) => (line.kind === "you" ? "You" : name);
-    const threads = ChatThreads.list(view);
+    const all = ChatThreads.list(view);
+    const prefs = threadsView.get();
+    const threads = ChatThreads.arrange(all, prefs);
     const rows = threads.map((t) => {
       const last = t.last && t.last.seq !== t.seq ? t.last : null;
       return h("button", { type: "button", class: "threads-item", role: "listitem", "data-unread": t.unread > 0 ? "1" : null, onclick: () => openReplies(g, t.seq) }, [
@@ -2290,10 +2319,11 @@
         h("span", { class: "threads-meta" }, [h("span", { class: "threads-count" }, ChatThreads.count(t.count)), t.lastAt ? h("time", { datetime: t.lastAt }, dayTime(t.lastAt)) : null, t.asking ? h("span", { class: "bubble-replies-flag" }, "Question waiting") : null]),
       ]);
     });
-    const drawn = JSON.stringify(threads.map((t) => [t.seq, t.count, t.unread, t.lastAt, t.asking, t.title, t.first.text, t.last?.text]));
+    const drawn = JSON.stringify([prefs, all.length, threads.map((t) => [t.seq, t.count, t.unread, t.lastAt, t.asking, t.title, t.first.text, t.last?.text])]);
     if (open.list.dataset.drawn === drawn) return;
     open.list.dataset.drawn = drawn;
-    open.list.replaceChildren(...(rows.length ? rows : [h("p", { class: "chat-empty" }, "No threads yet. Tap Reply on any message to start one; your Overlord answers each of your messages in its thread.")]));
+    const none = all.length ? "No threads with unread replies. Turn off Unread only to see them all." : "No threads yet. Tap Reply on any message to start one; your Overlord answers each of your messages in its thread.";
+    open.list.replaceChildren(...(rows.length ? rows : [h("p", { class: "chat-empty" }, none)]));
   }
 
   /** Back to the chat from the Threads list. */

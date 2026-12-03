@@ -580,6 +580,9 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .chat-form { margin-top: 10px; gap: 6px; }
 /* Threads: Reply on each settled message, the reply row under a thread's first message, and the thread full screen over the chat. */
 .bubble-meta:has(.bubble-reply) { align-items: center; }
+/* Mark unread, in a thread: left of the time, as Reply is in the chat. */
+.bubble-mark-unread { margin: -6px auto -6px -6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bubble-meta:has(.bubble-ack) > .bubble-mark-unread { margin-right: 0; }
 .bubble-reply { margin: -6px auto -6px -6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .bubble-reply:hover, .bubble-reply:focus-visible { color: var(--accent); }
 /* The top Reply floats in the bubble's corner, the first line wrapping beside it; 32 px to tap. */
@@ -608,7 +611,11 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble.thread-root .bubble-reply, .bubble.thread-root .bubble-reply-top { display: none; }
 .thread-divider { display: flex; align-items: center; gap: 10px; margin: 10px 4px 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .thread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
-/* The Threads list over the chat: one row per thread, newest reply first. Rows keep their full height (flex: none): the list is a scrolling column, and shrunk rows drew over the next one. */
+/* The Threads list over the chat: one row per thread, in the order and filter its bar picks (latest message first by default). Rows keep their full height (flex: none): the list is a scrolling column, and shrunk rows drew over the next one. */
+.threads-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 6px; }
+.threads-sort { min-height: 44px; padding: 4px 8px; border-radius: 18px; color: var(--text); font: inherit; font-size: 16px; } /* 16px: iOS zooms into a smaller select */
+.threads-unread-only { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.threads-unread-only[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); }
 .threads-list { gap: 2px; padding: 6px 4px; }
 .replies-view .threads-list > :first-child { margin-top: 0; }
 .threads-item { flex: none; display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }

@@ -203,6 +203,8 @@
               // The Threads list, newest reply first: each thread's summary and a line of its first message and newest reply.
               ...(Array.isArray(body.threads) ? { threads: body.threads.filter((t) => object(t) && Number.isInteger(t.seq) && Number.isInteger(t.count) && entry(t.first)).map((t) => ({ ...t, unread: Number.isInteger(t.unread) ? t.unread : 0, last: entry(t.last) ? t.last : null })) } : {}),
               ...(Number.isInteger(body.threadsUnread) ? { threadsUnread: body.threadsUnread } : {}),
+              // A golemd that takes quiet-unread says so; Mobile shows Mark unread only then.
+              ...(body.marksUnread === true ? { marksUnread: true } : {}),
             }
           : {};
         return { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter(entry), last: body.last ?? null, ...threads };

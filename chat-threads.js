@@ -57,5 +57,39 @@
   /** The newest reply the thread shows, what seen marks up to. */
   const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), 0);
 
-  return { threaded, main, of, rootOf, count, newest, list, unread, SEEN_AFTER_MS, ACK_WORDS };
+  // The Threads list's order and filter, kept on this phone: latest message first (default) or newest thread first, and all threads or only those with unread replies.
+  const SORTS = ["latest", "started"];
+  const VIEW_KEY = "gwh-threads-view";
+  const tidy = (prefs) => ({ sort: SORTS.includes(prefs?.sort) ? prefs.sort : "latest", unreadOnly: prefs?.unreadOnly === true });
+
+  /** The list as the operator chose to see it: latest (newest reply first; the first message for a thread with no reply seq) or started (first message newest first); unreadOnly keeps threads with replies not seen. */
+  function arrange(threads, prefs) {
+    const { sort, unreadOnly } = tidy(prefs);
+    const key = sort === "started" ? (t) => t.seq : (t) => Math.max(t.seq, Number(t.lastSeq) || 0);
+    return threads.filter((t) => !unreadOnly || t.unread > 0).sort((a, b) => key(b) - key(a));
+  }
+
+  /** The chosen order and filter in this device's storage; a missing or broken value reads as the default, and a refused write keeps it for this session only. */
+  function viewPrefs(storage) {
+    let held = null;
+    return {
+      get() {
+        if (held) return held;
+        try {
+          return (held = tidy(JSON.parse(storage?.getItem(VIEW_KEY) || "null")));
+        } catch {
+          return (held = tidy(null));
+        }
+      },
+      set(prefs) {
+        held = tidy({ ...this.get(), ...prefs });
+        try {
+          storage?.setItem(VIEW_KEY, JSON.stringify(held));
+        } catch {}
+        return held;
+      },
+    };
+  }
+
+  return { threaded, main, of, rootOf, count, newest, list, unread, arrange, viewPrefs, SEEN_AFTER_MS, ACK_WORDS };
 });
