@@ -608,10 +608,10 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble.thread-root .bubble-reply, .bubble.thread-root .bubble-reply-top { display: none; }
 .thread-divider { display: flex; align-items: center; gap: 10px; margin: 10px 4px 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .thread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
-/* The Threads list over the chat: one row per thread, newest reply first. */
+/* The Threads list over the chat: one row per thread, newest reply first. Rows keep their full height (flex: none): the list is a scrolling column, and shrunk rows drew over the next one. */
 .threads-list { gap: 2px; padding: 6px 4px; }
 .replies-view .threads-list > :first-child { margin-top: 0; }
-.threads-item { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.threads-item { flex: none; display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 .threads-item[data-unread] .threads-first .threads-text { font-weight: 700; }
 .threads-first, .threads-last { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .threads-first .bubble-unread { align-self: center; }
