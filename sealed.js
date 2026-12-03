@@ -169,6 +169,8 @@
           completed: list(s.completed),
           workspaces: s.workspaces ?? null,
           waiting: list(s.waiting),
+          // The Later list (questions set aside); null from a golemd without Later.
+          parked: Array.isArray(s.parked) ? s.parked.filter((p) => p && typeof p.id === "string" && typeof p.question === "string") : null,
         };
         workshops.push(filled);
         const own = list(s.asks).map((ask) => ({ ...ask, answeredAt: null, answer: null, snoozedUntil: snoozedUntil(ask?.snoozedUntil), waitedAt: stamp(ask?.waitedAt), online: w.online, away: w.away, stale: filled.stale, receivedAt: w.receivedAt, workshopId: w.id, workshop: w.name, overlord: s.overlord?.name || "Overlord", rank: w.rank }));

@@ -915,6 +915,11 @@
       e.currentTarget.disabled = true; // one tap: the wait waits on golemd
       notNow(ask, g);
     } }, "Not now");
+    // Later: off the queue onto the Later list, and the asker (the Overlord's own menu too) is freed for the next message; only from a golemd with Later.
+    const aside = laterOk(ask.workshopId) && (ask.kind === "question" || ask.kind === "ask") ? h("button", { type: "button", class: "small not-now later", disabled: busy, onclick: (e) => {
+      e.currentTarget.disabled = true;
+      laterAct(ask.workshopId, "park", { askId: ask.askId || ask.id, golemId: ask.golemId }, g);
+    } }, "Later") : null;
     const title = `ask-first-${ask.id}`;
     return h("section", { class: `ask-first${ask.kind === "gate" ? " gate" : ""}`, "data-ask": ask.id, role: "group", "aria-labelledby": title, tabindex: "-1" }, [
       h("div", { class: "ask-first-head" }, [h("span", { class: `kind ask${ask.kind === "gate" ? " gate" : ""}` }, label), priorityChip(ask.priority), of ? h("span", { class: "ask-first-of" }, of) : null, h("time", { datetime: ask.at }, ago(ask.at))]),
@@ -929,7 +934,7 @@
       options,
       ...AskContext.after(h, context),
       AskContext.offers(ask, { answerable: true, sealed: sealedWorkshop(ask.workshopId) }) ? AskContext.bare(h, () => askForContext(ask, g), { busy }) : null,
-      h("div", { class: "ask-first-actions" }, [atPc, wait].filter(Boolean)),
+      h("div", { class: "ask-first-actions" }, [atPc, aside, wait].filter(Boolean)),
       queue.length > 1 ? queueList(queue, ask) : null,
     ]);
   }
@@ -951,6 +956,90 @@
       for (const a of waited) reopenedAsks.add(askKeyOf(a));
       openGolem(g);
     } }, [h("span", { class: "grow" }, AskFirst.barText(waited)), h("span", { class: "chat-waits-open" }, "Answer")]);
+  }
+
+  /** Whether this workshop's golemd keeps a Later list (its sealed summary carries one, empty or not). */
+  const laterOk = (workshopId) => Array.isArray(feed?.workshops?.find((w) => w.id === workshopId)?.parked);
+
+  /** The Later list on the Overlord's chat (its first overlord's): questions set aside, each answered or dropped whenever the operator wants. */
+  const laterOpen = new Set(); // workshop ids whose list is open here
+  function laterBar(g) {
+    const workshop = feed?.workshops?.find((w) => w.id === g.workshopId);
+    const lead = workshop?.golems?.find((x) => x.type === "overlord");
+    const items = workshop?.parked || [];
+    if (!items.length || lead?.id !== g.golemId) return null;
+    const open = laterOpen.has(g.workshopId);
+    return h("details", { class: "chat-later", open, ontoggle: (e) => (e.currentTarget.open ? laterOpen.add(g.workshopId) : laterOpen.delete(g.workshopId)) }, [
+      h("summary", {}, [h("span", { class: "grow" }, `${items.length} for later`), h("span", { class: "chat-waits-open" }, open ? "Hide" : "Answer")]),
+      ...items.map((item) => laterCard(item, g)),
+    ]);
+  }
+
+  /** One question set aside: its card as asked (what it is about, the options, the recommendation), a reply row, Send and Drop. */
+  function laterCard(item, g) {
+    const key = `later:${g.workshopId}:${item.id}`;
+    const busy = sending.has(key);
+    const questions = AskContext.menu(item);
+    const context = AskContext.of(item);
+    const draft = () => drafts.get(key) || { option: null, picks: null, text: "" };
+    const set = (next) => {
+      drafts.set(key, { ...draft(), ...next });
+      for (const [n, button] of [...(options?.querySelectorAll(":scope > .option") || [])].entries()) button.setAttribute("aria-pressed", String(drafts.get(key).option === n));
+      if (questions) redrawMenu(card, drafts.get(key).picks);
+    };
+    const options = questions
+      ? AskContext.menuBlock(h, questions, draft().picks, (qi, oi) => set({ picks: Thread.tick(draft(), questions, qi, oi).picks }), { busy })
+      : item.options?.length
+      ? h("div", { class: "item-options", role: "group", "aria-label": "Options" }, context.options.map((row, i) => {
+        const shown = AskContext.option(h, row);
+        return h("button", { type: "button", class: shown.class, disabled: busy, "aria-pressed": String(draft().option === i), onclick: () => set({ option: draft().option === i ? null : i }) }, shown.children);
+      }))
+      : null;
+    const box = h("textarea", { rows: "1", class: "later-box", placeholder: options ? "Or write your own answer" : "Your answer", "aria-label": `Answer to ${item.question}`, disabled: busy });
+    box.value = draft().text || "";
+    box.addEventListener("input", () => drafts.set(key, { ...draft(), text: box.value }));
+    const send = h("button", { type: "button", class: "primary small", disabled: busy, onclick: () => {
+      const d = draft();
+      const words = d.text?.trim() ? d.text : null;
+      const picks = d.picks?.some((p) => p?.length) ? d.picks : null;
+      if (!words && !picks && !Number.isInteger(d.option)) return sayError(key, "Pick an option or write an answer.");
+      laterAct(g.workshopId, "later", { parkedId: item.id, golemId: item.golemId || g.golemId, ...(picks ? { picks } : Number.isInteger(d.option) ? { option: d.option } : {}), ...(words ? { text: words } : {}) }, g, key);
+    } }, "Send");
+    // Drop: a closed menu's question only; a golem's gw ask stays open on it until answered.
+    const drop = item.droppable === false ? null : h("button", { type: "button", class: "small not-now", disabled: busy, onclick: () => laterAct(g.workshopId, "drop", { parkedId: item.id, golemId: item.golemId || g.golemId }, g, key) }, "Drop");
+    const card = h("section", { class: "ask-first later-card", "data-later": item.id }, [
+      h("div", { class: "ask-first-head" }, [h("span", { class: "kind ask" }, `Later · ${item.label}`), priorityChip(item.priority), h("time", { datetime: item.parkedAt }, `set aside ${ago(item.parkedAt)}`)]),
+      item.golemType === "overlord" ? null : h("div", { class: "ask-first-from" }, `from ${item.golem}`),
+      h("p", { class: "ask-first-text" }, linked(item.question)),
+      AskContext.about(h, context.about),
+      options,
+      ...AskContext.after(h, context),
+      box,
+      errorSlot(key),
+      h("div", { class: "ask-first-actions" }, [send, drop].filter(Boolean)),
+    ]);
+    return card;
+  }
+
+  /** Later's park, answer and drop to golemd, sealed when this phone seals; the chat redraws with the list golemd sends next. */
+  async function laterAct(workshopId, kind, inner, g, key = null) {
+    if (key) sending.add(key);
+    try {
+      const out = await withFaceId(async () => {
+        const acts = await sealerFor(workshopId);
+        const payload = acts ? sealedBody(acts, workshopId, kind, inner, null, []) : inner;
+        return api("POST", `/api/later/${encodeURIComponent(workshopId)}/${kind}`, payload);
+      });
+      if (key) drafts.delete(key), clearError(key);
+      toast(kind === "park" ? `Set aside as ${out.parked || "a question for later"}` : kind === "drop" ? `Dropped ${out.dropped || "it"}` : out.queued ? "Answer queued; it goes in when the Overlord finishes its turn" : "Answer sent");
+    } catch (error) {
+      if (key) sayError(key, error.message);
+      else toast(error.message, true);
+    }
+    if (key) sending.delete(key);
+    await load();
+    refreshQuiet().catch(() => {});
+    if (sheetGolem === g) openGolem(g);
   }
 
   /** An ask's keys here: each of its questions' when the queue splits its menu, else its own. */
@@ -1843,11 +1932,12 @@
     if (!offline && !g.namesOnly && !answering && !pickOnly && !parent && sealed && typeof SlashCommands !== "undefined") slash = SlashCommands.attach(box, { load: () => commandsOf(g), place: quiet ? form.querySelector(".chat-composer") : box.nextSibling });
     // The chat ends at its message row: the feed shows what was sent, so no thread under it. Over the row: the leading question, else the bar for put-off ones and any need it cannot answer.
     if (quiet) {
-      if (lead) return [askFirstCard(lead, g, { count: split.lead.length, queue: [...split.lead, ...split.waited], form, rowKey: key }), form];
+      if (lead) return [askFirstCard(lead, g, { count: split.lead.length, queue: [...split.lead, ...split.waited], form, rowKey: key }), laterBar(g), form].filter(Boolean);
       const waits = split?.waited.length ? waitsBar(split.waited, g) : null;
+      const later = laterBar(g);
       // An answered one shows only while its answer still waits for the desktop.
       const shown = (split?.rest || []).filter((a) => !a.answeredAt || unsentOf(a)?.state === "queued");
-      return [waits || shown.length ? h("div", { class: "chat-needs", role: "region", "aria-label": "Needs you" }, [waits, ...shown.map((a) => chatNeed(a, g))].filter(Boolean)) : null, form].filter(Boolean);
+      return [waits || later || shown.length ? h("div", { class: "chat-needs", role: "region", "aria-label": "Needs you" }, [waits, later, ...shown.map((a) => chatNeed(a, g))].filter(Boolean)) : null, form].filter(Boolean);
     }
     return [h("h3", {}, "Message"), form, h("div", { id: "sheet-said" }, saidList(g, said, { focus: sheetFocus }))];
   }
@@ -1898,12 +1988,13 @@
   const askSplit = (asks, { first = null } = {}) => AskFirst.split(asks.map((a) => (answeredAsks.has(askKeyOf(a)) && !a.answeredAt ? { ...a, answeredAt: answeredAsks.get(askKeyOf(a)) } : a)), { canAnswer, keyOf: askKeyOf, held: heldAsks, reopened: reopenedAsks, first });
   /** The Orchestrator's chat holds the operator's question queue: its own asks, and every golem's question in its workshop (on its first overlord's chat). */
   function chatAsks(g) {
-    const own = asksOf(g);
+    // A gw ask set aside (Later) waits on the Later list, not in the queue.
+    const own = asksOf(g).filter((a) => !a.parkedAs);
     if (g.type !== "overlord") return own;
     const lead = feed?.workshops?.find((w) => w.id === g.workshopId)?.golems.find((x) => x.type === "overlord");
     if (lead?.id !== g.golemId) return own;
     const lords = new Set(feed.workshops.find((w) => w.id === g.workshopId).golems.filter((x) => x.type === "overlord").map((x) => x.id));
-    return [...own, ...(feed?.asks || []).filter((a) => a.workshopId === g.workshopId && !lords.has(a.golemId) && Needs.queued(a))];
+    return [...own, ...(feed?.asks || []).filter((a) => a.workshopId === g.workshopId && !lords.has(a.golemId) && !a.parkedAs && Needs.queued(a))];
   }
   /** The chat's questions in the queue's order (public/ask-first.js queue), as golemd orders Chat's. */
   const chatQueue = (g) => AskFirst.queue(chatAsks(g), { workspaces: queueSpaces(g.workshopId) });
@@ -1939,7 +2030,7 @@
     for (const marks of [heldAsks, reopenedAsks, answeredAsks]) for (const key of [...marks.keys()]) if (!live.has(key.replace(/~\d$/, ""))) marks.delete(key);
   }
   // The chat's needs as drawn, so a refresh that changes them draws the sheet again.
-  const needsMark = (g) => chatAsks(g).map((a) => `${a.id}:${(a.heldParts || []).join(".")}:${a.answeredAt || ""}:${a.waitedAt || ""}:${answeredAsks.has(askKeyOf(a))}:${gone(a)}:${Boolean(a.stale)}:${unsentOf(a)?.state || ""}`).join("|") + `#${golemOf(g.workshopId, g.golemId)?.needsYou || ""}#${answerGoing(g)}`;
+  const needsMark = (g) => chatAsks(g).map((a) => `${a.id}:${(a.heldParts || []).join(".")}:${a.answeredAt || ""}:${a.waitedAt || ""}:${answeredAsks.has(askKeyOf(a))}:${gone(a)}:${Boolean(a.stale)}:${unsentOf(a)?.state || ""}`).join("|") + `#${golemOf(g.workshopId, g.golemId)?.needsYou || ""}#${answerGoing(g)}#${(feed?.workshops?.find((w) => w.id === g.workshopId)?.parked || []).map((p) => p.id).join(",")}`;
 
   /** The Orchestrator's Quiet feed opened for its sheet, or null: not the overlord, names only, a plaintext workshop (it never sends one), none or an empty one, or no key. */
   async function loadQuiet(g) {

@@ -722,6 +722,13 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .chat-waits { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 12px; border: 1px solid var(--border); border-left: 3px solid var(--blocked); border-radius: 8px; background: var(--panel-raised); color: var(--muted); font-size: 13px; text-align: left; }
 .chat-waits .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .chat-waits-open { flex: none; font-weight: 700; color: var(--accent); }
+/* The Later list: questions set aside, a bar like the put-off one that opens to their cards. */
+.chat-later { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel-raised); }
+.chat-later > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 12px; list-style: none; cursor: pointer; font-size: 13px; color: var(--text); }
+.chat-later > summary::-webkit-details-marker { display: none; }
+.chat-later .grow { flex: 1; min-width: 0; font-weight: 600; }
+.chat-later .later-card { margin: 0; max-height: none; border-top: 1px solid var(--border); box-shadow: none; }
+.later-box { width: 100%; min-height: 40px; resize: vertical; font: inherit; }
 .chat-attention { margin: 8px 0 0; }
 /* A reply that came while scrolled up: pinned to the conversation's bottom edge until he goes down to it. */
 .chat-new { position: sticky; bottom: 8px; z-index: 1; align-self: center; margin-top: 8px; min-height: 34px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--accent); font-size: 13px; font-weight: 700; box-shadow: 0 4px 12px rgb(0 0 0 / 0.25); }
