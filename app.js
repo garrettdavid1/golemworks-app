@@ -3155,7 +3155,7 @@
   /** The Settings screen (#settings, or the older #overlords): the phone's list of pages or the open page; the desktop app's Account view is one page, Encryption first. */
   function overlordsView() {
     if (!feed) return loading();
-    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "changelog"].flatMap(settingsPart);
+    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "accounts", "changelog"].flatMap(settingsPart);
     const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
     return page ? page.parts.flatMap(settingsPart) : [settingsList()];
   }
@@ -3430,12 +3430,13 @@
         const r = a.row;
         return h("li", { "data-account": String(r.account) }, [
           h("div", { class: "grow" }, [
-            nameButton(a.title, a.name ? () => labelSheet(a) : null),
+            nameButton(a.title, a.name && !DESKTOP ? () => labelSheet(a) : null),
             a.name ? h("span", { class: "note" }, `Account ${r.account} · ${a.joined}${a.note ? ` · “${a.note}”` : ""}`) : h("span", { class: "note" }, a.unopened ? `${a.joined} · its name opens on a device with the account key` : a.joined),
             h("span", { class: "note" }, `${r.workshops} computer${r.workshops === 1 ? "" : "s"} (${r.online} online) · ${r.passkeys} passkey${r.passkeys === 1 ? "" : "s"} · ${r.phones} with notifications · ${mb(r.bytes)} · ${r.encryption === "required" ? "" : `older account: encryption ${r.encryption} · `}${r.lastSeenAt ? `active ${ago(r.lastSeenAt)}` : "not active yet"}`),
+            r.daysActive30 === undefined ? null : h("span", { class: "note usage" }, Invites.usageLine(r)),
           ]),
-          a.nameable && operatorActs ? h("button", { type: "button", class: "small", onclick: () => labelSheet(a) }, "Name it") : null,
-          r.yours ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
+          a.nameable && operatorActs && !DESKTOP ? h("button", { type: "button", class: "small", onclick: () => labelSheet(a) }, "Name it") : null,
+          r.yours || DESKTOP ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
         ]);
       })),
     ]);
@@ -3446,13 +3447,14 @@
       panel.append(h("h3", { class: "subgroup" }, "Sign-up links"));
       panel.append(h("ul", { class: "list", id: "signup-links" }, named.links.map((l) => h("li", { "data-signup": l.link.id }, [
         h("div", { class: "grow" }, [
-          nameButton(l.title, operatorActs ? () => labelSheet(l) : null),
+          nameButton(l.title, operatorActs && !DESKTOP ? () => labelSheet(l) : null),
           h("span", { class: "note" }, `${l.note ? `“${l.note}” · ` : ""}${l.line}`),
         ]),
-        l.link.state === "open" ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l.link) }, "Revoke") : null,
+        l.link.state === "open" && !DESKTOP ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l.link) }, "Revoke") : null,
       ]))));
     }
-    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
+    // Read only on a computer: a golem could read a link made there, so making, naming and deleting stay in Mobile.
+    panel.append(DESKTOP ? h("p", { class: "note", id: "accounts-read-only" }, "Make, name and revoke sign-up links in Mobile.") : h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
     return panel;
   }
 
@@ -3726,7 +3728,7 @@
 
   async function refreshLists() {
     try {
-      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator && !DESKTOP ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
+      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
       if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
       operatorActs = operator ? await openerOrNull() : null;
       // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.

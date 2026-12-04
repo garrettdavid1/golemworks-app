@@ -64,6 +64,12 @@
     return { accounts, links: rest };
   }
 
+  /** An account's activity counts, as Accounts reads them. */
+  function usageLine(row) {
+    const signIns = row.signInsWeek || 0;
+    return `Active ${row.daysActive7 || 0} of the last 7 days, ${row.daysActive30 || 0} of 30 · ${signIns} sign-in${signIns === 1 ? "" : "s"} this week`;
+  }
+
   /** One link's state, as the operator reads it. */
   function stateLine(l) {
     if (l.state === "open") return `Open until ${day(l.expiresAt)}`;
@@ -73,5 +79,5 @@
     return `Expired ${day(l.expiresAt)}, never used`;
   }
 
-  return { view, stateLine, clean, opened, sealLink, sealAccount, NAME_MAX, NOTE_MAX, LINK, ACCOUNT, WHERE };
+  return { view, stateLine, usageLine, clean, opened, sealLink, sealAccount, NAME_MAX, NOTE_MAX, LINK, ACCOUNT, WHERE };
 });
