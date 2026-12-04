@@ -24,7 +24,7 @@
 /* Art from the desktop: pebbles under the header, a crystal cluster on empty screens, a rock ledge at sign-in in a box of the art's own shape (640 by 207), so its crystals are never cut. */
 .top::after { content: ""; position: absolute; right: 14px; bottom: -1px; width: 110px; height: 18px; background: url("/vendor/golemworks/art/pebbles.webp") right bottom / contain no-repeat; pointer-events: none; }
 .empty::before { content: ""; display: block; width: 96px; height: 112px; margin: 0 auto 12px; background: url("/vendor/golemworks/art/crystal-cluster.webp") center / contain no-repeat; filter: drop-shadow(0 6px 18px var(--accent-glow)); }
-.signin::after { content: ""; display: block; width: min(320px, 90vw); aspect-ratio: 640 / 207; margin-top: 18px; background: url("/vendor/golemworks/art/rock-ledge.webp") center bottom / contain no-repeat; pointer-events: none; }
+.signin::after { content: ""; display: block; width: min(320px, 90vw); aspect-ratio: 640 / 207; flex: none; margin-top: auto; background: url("/vendor/golemworks/art/rock-ledge.webp") center bottom / contain no-repeat; pointer-events: none; }
 .loading-shard { display: block; width: 30px; height: 50px; margin: 64px auto; background: url("/vendor/golemworks/art/crystal-shard.webp") center / contain no-repeat; animation: shard-glow 1.6s ease-in-out infinite; }
 @keyframes shard-glow { 50% { opacity: 0.45; filter: drop-shadow(0 0 10px var(--accent)); } }
 .panel.with-corner { position: relative; }

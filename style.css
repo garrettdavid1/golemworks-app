@@ -425,7 +425,11 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .frame-check dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
 
 /* sign in */
-.signin { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 12vh; text-align: center; }
+/* The sign-in and sign-up screens fill main: the content centers in what is left above the rock ledge (golems-phone.css) on the bottom edge. Short of room, the auto margins close up and main scrolls. */
+main:has(> .signin) { display: flex; flex-direction: column; }
+#main:has(> .signin) { padding-bottom: max(0px, calc(env(safe-area-inset-bottom) + 0px - var(--frame-short, 0px))); }
+.signin { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.signin > :first-child { margin-top: auto; }
 .signin img { width: 96px; height: 96px; border-radius: 22px; filter: drop-shadow(0 0 16px var(--accent-glow)); }
 .signin h2 { margin: 0; font-family: var(--display); font-size: 26px; }
 .signin p { margin: 0; max-width: 300px; color: var(--muted); line-height: 1.4; }
