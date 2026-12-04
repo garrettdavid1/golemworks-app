@@ -39,6 +39,7 @@
   let me = null;
   let feed = null;
   let screen = "fleet";
+  let lastScreen = null; // the last screen before Settings, which a request names
   let pollTimer = null;
   let sheetGolem = null; // the golem whose sheet is open
   let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
@@ -56,7 +57,7 @@
   let services = null; // deployed apps that file tasks with their own token (GET /api/services)
   let operator = null; // the hub operator's counts and sign-up links (GET /api/operator), on the operator's phone only
   // What the person who runs the hub sees of an invited account (README "Counts only"): on the sign-up page and in its Settings.
-  const OPERATOR_SEES = "The person who runs this hub sees when you were last active and how many computers and phones you use, never what you do in them.";
+  const OPERATOR_SEES = "The person who runs this hub sees when you were last active and how many computers and phones you use, never what you do in them, unless you send a request: that goes to them as you wrote it.";
   let operatorActs = null; // the opener for the names on operator's links and accounts (public/invites.js), or null without the account key
   let signupLink = null; // { id, url, expiresAt, copied }: copied true once the clipboard took it; the last sign-up link made here, shown until it expires or is revoked
   let downloads = null; // { installable: { windows, mac }, commands }: install commands (GET /api/downloads), never their tokens
@@ -236,6 +237,9 @@
   // Sealed records from keyed workshops (public/sealed.js): opened here with this device's keys, never by the hub.
   const sealed = typeof GolemworksSealed !== "undefined" && typeof GolemworksE2E !== "undefined" ? GolemworksSealed.create({ E: GolemworksE2E, loadKeys: () => GolemworksE2E.phoneKeyStore().load(), storage: localStorage }) : null;
   const opened = (what, ...args) => (sealed ? sealed[what](...args) : args.at(-1));
+
+  // Send a request's form (public/requests.js); it keeps what was typed across re-renders.
+  const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => lastScreen, rerender: () => render() }) : null;
 
   async function api(method, path, body) {
     const response = await fetch(HUB + path, {
@@ -3101,7 +3105,7 @@
     { id: "overlord", name: "Overlord", parts: ["overlords", "link"] },
     { id: "mobile", name: "Mobile", parts: ["workshops", "install"] },
     { id: "voice", name: "Voice", parts: ["voice"] },
-    { id: "account", name: "Account", parts: ["encryption", "device", "approvals", "services", "accounts"] },
+    { id: "account", name: "Account", parts: ["encryption", "device", "approvals", "services", "accounts", "requests"] },
     { id: "changelog", name: "Changelog", parts: ["changelog"] },
   ];
 
@@ -3128,6 +3132,8 @@
     if (part === "approvals") return group(DESKTOP ? "Approvals and security changes" : "Approvals from Mobile", approvalsPanel());
     if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
     if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
+    // Send a request (public/requests.js): every account but the operator's, once the hub is set up for them.
+    if (part === "requests") return me?.requests && !me.operator && requestForm ? [h("h2", { class: "group", id: "requests" }, "Send a request"), requestForm.panel()] : [];
     const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
     return DESKTOP ? group("Changelog", changes) : [changes];
   }
@@ -3155,7 +3161,7 @@
   /** The Settings screen (#settings, or the older #overlords): the phone's list of pages or the open page; the desktop app's Account view is one page, Encryption first. */
   function overlordsView() {
     if (!feed) return loading();
-    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "accounts", "changelog"].flatMap(settingsPart);
+    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "accounts", "requests", "changelog"].flatMap(settingsPart);
     const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
     return page ? page.parts.flatMap(settingsPart) : [settingsList()];
   }
@@ -4602,6 +4608,7 @@
     const [name, sub] = path.split("/");
     const fromList = screen === "overlords" && !settingsPage;
     const was = settingsPage;
+    if (screen !== "overlords") lastScreen = screen;
     screen = screenOf(name);
     settingsPage = !DESKTOP && screen === "overlords" && SETTINGS_PAGES.some((p) => p.id === sub) ? sub : "";
     // Marked on the entry itself the first time it shows, so a reload or a later return never changes what is behind it.
