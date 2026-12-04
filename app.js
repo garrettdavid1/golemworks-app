@@ -1931,11 +1931,15 @@
       else if (parent) (box.placeholder = "Reply in thread"), box.setAttribute("aria-label", "Reply in thread");
       if (holding) box.placeholder = "Sending your answer";
       form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, h("button", { type: "submit", class: "primary chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
-      box.addEventListener("input", () => {
+      // As tall as its words up to the CSS cap of five lines, then it scrolls.
+      const grow = () => {
         box.style.height = "auto";
         // scrollHeight leaves out the border a border-box height includes: without it two lines show a scrollbar.
-        box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, 140)}px`;
-      });
+        box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+      };
+      box.addEventListener("input", grow);
+      // A draft put back by a redraw is sized once the row is on screen.
+      if (box.value) requestAnimationFrame(grow);
     } else form.append(...[box, takesFiles ? attachBar(key) : null, errorSlot(key)].filter(Boolean), h("div", { class: "answer-foot" }, [h("span", { class: "item-foot" }, foot ? foot : g.namesOnly ? "Arrives as a message from you; its workspace takes attachments only at the desktop" : "Arrives as a message from you"), h("button", { type: "submit", class: "primary small", disabled: offline }, "Send")]));
     // / lists the golem's own slash commands (its sealed commands record), over the chat's row or under the sheet's box; a picked one runs as a command, not a message.
     // A thread takes words only: golemd turns a command down there.

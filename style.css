@@ -657,7 +657,7 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 @keyframes chat-found { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .bubble.chat-found { animation-timing-function: steps(1, end); } }
 .chat-composer { display: flex; align-items: flex-end; gap: 8px; }
-.answer .chat-composer textarea { flex: 1; min-height: 44px; max-height: 140px; resize: none; border-radius: 22px; padding: 11px 16px; }
+.answer .chat-composer textarea { flex: 1; min-width: 0; min-height: 44px; line-height: 1.35; max-height: calc(1.35em * 5 + 24px); resize: none; border-radius: 22px; padding: 11px 16px; }
 .chat-send { flex: none; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }
 .chat-plus { flex: none; width: 44px; min-height: 44px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 .chat-plus:hover:not(:disabled) { color: var(--accent); }
