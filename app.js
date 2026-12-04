@@ -58,6 +58,9 @@
   let signupLink = null; // { id, url, expiresAt, copied }: copied true once the clipboard took it; the last sign-up link made here, shown until it expires or is revoked
   let downloads = null; // { installable: { windows, mac }, commands }: install commands (GET /api/downloads), never their tokens
   let installCommand = null; // { id, windows, mac, expiresAt }: the last install command shown here, until it expires or is revoked
+  let listsLoaded = false; // refreshLists has answered once: Set up your computer waits for it, not for downloads it may never get
+  let startStep = "need"; // Set up your computer's step (#start/<key>, public/get-started.js)
+  let startHere = false; // a phone chose to see the install command itself instead of opening the walkthrough on the computer
   let invite = null; // { url, expiresAt, copied }: copied true once the clipboard took it; the last invite link made here, shown until it expires
   let toastTimer = null;
   let golemsStarted = false;
@@ -690,10 +693,10 @@
       else a.removeAttribute("aria-current");
     }
     const page = screen === "overlords" ? SETTINGS_PAGES.find((p) => p.id === settingsPage) : null;
-    title.textContent = DESKTOP ? "Account" : page?.name || { fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you" }[screen];
+    title.textContent = DESKTOP ? "Account" : page?.name || { fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", start: "Set up your computer" }[screen];
     document.getElementById("back").hidden = !page;
     document.querySelector(".brand-mark").hidden = Boolean(page);
-    const view = { fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView }[screen]();
+    const view = { fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView, start: startView }[screen]();
     main.replaceChildren(...[].concat(view));
     // Cards scrolled out of view stand still, as on the desktop.
     const board = document.getElementById("board");
@@ -1422,7 +1425,7 @@
     const workspaces = [...new Set(feed.workshops.flatMap((w) => w.golems.map((g) => g.workspace)).filter(Boolean))].sort();
     if (filters.workspace && !workspaces.includes(filters.workspace)) filters.workspace = "";
     const bar = h("div", { class: "filters" }, [select("Workshop", "workshop", feed.workshops.map((w) => [w.id, w.name])), select("Workspace", "workspace", workspaces.map((s) => [s, s]))]);
-    if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No workshops yet"), "Pair your desktop app from Settings > Mobile, then its golems show here."]);
+    if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No computer yet"),"Install Golemworks on a computer and pair it, then its golems show here.", h("div", {}, h("button", { type: "button", class: "primary", "data-start-link": "", onclick: () => (location.hash = "#start") }, "Set up your computer"))]);
     // The overlords lead, in rank order and whatever the filters, each with what it asks David and the controls on its card.
     const rows = overlordRows();
     const asking = needCount();
@@ -3279,8 +3282,8 @@
   function installPanel() {
     const { windows, mac } = downloads.installable;
     const page = `${HUB || location.origin}/download`;
-    const panel = h("div", { class: "panel stack" }, [h("p", { class: "note" }, `Run the command on the computer: ${[windows ? "in PowerShell on Windows" : null, mac ? "in Terminal on a Mac" : null].filter(Boolean).join(", or ")}. It installs Golemworks without an admin prompt; then pair it above. Each command works for 24 hours and 3 downloads.`), h("p", { class: "note" }, ["Builds and a setup guide: on the computer, sign in to Mobile in its browser, then open ", h("a", { href: page, target: "_blank", rel: "noopener" }, page.replace(/^https?:\/\//, "")), "."])]);
-    const shown = installCommand && Date.parse(installCommand.expiresAt) > Date.now() && downloads.commands.some((c) => c.id === installCommand.id && c.state === "open") ? installCommand : null;
+    const panel = h("div", { class: "panel stack" }, [h("p", { class: "note" }, ["Step by step, with what the computer needs first: ", h("a", { href: "#start", "data-start-link": "" }, "Set up your computer"), "."]), h("p", { class: "note" }, `Run the command on the computer: ${[windows ? "in PowerShell on Windows" : null, mac ? "in Terminal on a Mac" : null].filter(Boolean).join(", or ")}. It installs Golemworks without an admin prompt; then pair it above. Each command works for 24 hours and 3 downloads.`), h("p", { class: "note" }, ["Builds and a setup guide: on the computer, sign in to Mobile in its browser, then open ", h("a", { href: page, target: "_blank", rel: "noopener" }, page.replace(/^https?:\/\//, "")), "."])]);
+    const shown = shownInstallCommand();
     if (shown) {
       for (const [label, command, on] of [["Windows (PowerShell)", shown.windows, windows], ["Mac (Terminal)", shown.mac, mac]]) {
         if (!on) continue;
@@ -3299,6 +3302,42 @@
     }
     panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: `small${shown ? "" : " primary"}`, onclick: newInstallCommand }, shown ? "Show a new command" : "Show install command")]));
     return panel;
+  }
+
+  /** The install command shown here, while it is still open on the hub. */
+  function shownInstallCommand() {
+    return installCommand && Date.parse(installCommand.expiresAt) > Date.now() && downloads?.commands.some((c) => c.id === installCommand.id && c.state === "open") ? installCommand : null;
+  }
+
+  const START_PLATFORM_KEY = "golemworks-start-platform"; // the computer picked on Set up your computer, in this browser
+
+  /** Set up your computer (#start, public/get-started.js): from a new account to a paired, approved computer. */
+  function startView() {
+    if (!listsLoaded) return loading();
+    const device = GetStarted.deviceOf(navigator.userAgent, navigator.maxTouchPoints || 0);
+    let platform = device.platform;
+    try {
+      platform = localStorage.getItem(START_PLATFORM_KEY) || platform;
+    } catch {}
+    const live = pairing && Date.parse(pairing.expiresAt) > Date.now() ? pairing : null;
+    return GetStarted.view({
+      h,
+      step: startStep,
+      computer: device.computer,
+      platform,
+      setPlatform: (p) => {
+        try {
+          localStorage.setItem(START_PLATFORM_KEY, p);
+        } catch {}
+        render();
+      },
+      address: GetStarted.addressOf(location),
+      install: { loaded: Boolean(downloads), retry: () => refreshLists().then(render), refunded: Boolean(downloads?.refunded), installable: downloads?.installable, command: shownInstallCommand(), show: newInstallCommand, copy: copyCommand, page: `${HUB || location.origin}/download`, here: startHere, showHere: () => ((startHere = true), render()) },
+      pair: { workshops, pairing: live && { code: live.code, hub: HUB || location.origin, until: new Date(live.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }, newCode },
+      go: (key) => (location.hash = `#start/${key}`),
+      open: (hash) => (location.hash = hash),
+      finish: () => (location.hash = "#fleet"),
+    });
   }
 
   async function newInstallCommand() {
@@ -3621,10 +3660,14 @@
   }
 
   async function refreshLists() {
-    [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator && !DESKTOP ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
-    if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
-    // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
-    if (pairing && workshops?.some((w) => !pairing.before.includes(w.id))) pairing = null;
+    try {
+      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator && !DESKTOP ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
+      if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
+      // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
+      if (pairing && workshops?.some((w) => !pairing.before.includes(w.id))) pairing = null;
+    } finally {
+      listsLoaded = true;
+    }
   }
 
   /** Notifications for this phone: on, off or why not. */
@@ -3923,10 +3966,10 @@
       await (!grant && me?.strict ? withFaceId(verify) : verify());
       if (grant) {
         // ?surface=desktop stays: a reload must still be the desktop's page.
-        // A new account has no workshop yet: it lands where its install command is shown (README "Downloads").
-        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#settings/mobile" : "#fleet"}`);
+        // A new account has no workshop yet: it lands on Set up your computer (README "Set up your computer").
+        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#start" : "#fleet"}`);
         await start();
-        return toast(grant.signup ? "Your account is ready. Install Golemworks on your computer next." : "Passkey added.");
+        return toast(grant.signup ? "Your account is ready. Next, set up your computer." : "Passkey added.");
       }
       toast("Passkey added.");
       await refreshLists();
@@ -4479,7 +4522,7 @@
   }
 
   // #inbox (an older push or bookmark) lands on Fleet; #overlords (older links, pushes, docs) opens Settings; the desktop shows only Settings.
-  const screenOf = (name) => (DESKTOP || name === "settings" ? "overlords" : ["overlords", "artifacts", "tasks", "waiting"].includes(name) ? name : "fleet");
+  const screenOf = (name) => (DESKTOP || name === "settings" ? "overlords" : ["overlords", "artifacts", "tasks", "waiting", "start"].includes(name) ? name : "fleet");
 
   function route() {
     stopReading();
@@ -4496,12 +4539,14 @@
     // reply: a push about a reply in a Chat thread opens that thread over the chat.
     if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply") };
     closeSheet();
-    if (screen === "overlords") refreshLists().then(render);
+    if (screen === "start") startStep = GetStarted.STEPS.some((s) => s.key === sub) ? sub : GetStarted.STEPS[0].key;
+    else startHere = false;
+    if (screen === "overlords" || screen === "start") refreshLists().then(render);
     if (screen === "artifacts") loadArtifacts();
     if (screen === "tasks") loadTasks();
     if (screen === "waiting") loadWaiting();
     render();
-    if (settingsPage !== was) main.scrollTop = 0;
+    if (settingsPage !== was || screen === "start") main.scrollTop = 0;
     main.focus({ preventScroll: true });
     if (toEncryption && screen === "overlords") {
       main.querySelector("#encryption")?.scrollIntoView({ block: "start" });
@@ -4541,8 +4586,8 @@
     landingUntil = Date.now() + LANDING_MS;
     await load();
     schedule();
-    // Unasked only for an account with no computer yet; a new sign-up lands on Settings > Mobile.
-    if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !feed.workshops.length && !Tour.seen()) startTour();
+    // Unasked only for an account with no computer yet, and never over Set up your computer, where a new sign-up lands.
+    if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !feed.workshops.length && !Tour.seen() && screen !== "start") startTour();
   }
 
   // A change on any surface (this page, the phone, the desktop) shows on the others at once: the hub says what to fetch again.
@@ -4559,7 +4604,7 @@
       timer = setTimeout(async () => {
         const withLists = lists;
         lists = false;
-        if (withLists && screen === "overlords") await refreshLists();
+        if (withLists && (screen === "overlords" || screen === "start")) await refreshLists();
         await load();
       }, 150);
     };
