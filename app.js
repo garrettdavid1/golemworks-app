@@ -55,6 +55,9 @@
   let passkeys = null;
   let services = null; // deployed apps that file tasks with their own token (GET /api/services)
   let operator = null; // the hub operator's counts and sign-up links (GET /api/operator), on the operator's phone only
+  // What the person who runs the hub sees of an invited account (README "Counts only"): on the sign-up page and in its Settings.
+  const OPERATOR_SEES = "The person who runs this hub sees when you were last active and how many computers and phones you use, never what you do in them.";
+  let operatorActs = null; // the opener for the names on operator's links and accounts (public/invites.js), or null without the account key
   let signupLink = null; // { id, url, expiresAt, copied }: copied true once the clipboard took it; the last sign-up link made here, shown until it expires or is revoked
   let downloads = null; // { installable: { windows, mac }, commands }: install commands (GET /api/downloads), never their tokens
   let installCommand = null; // { id, windows, mac, expiresAt }: the last install command shown here, until it expires or is revoked
@@ -3418,33 +3421,92 @@
   /** The hub operator's: how many accounts and what each holds, as counts only, and the sign-up links that make new ones. */
   function accountsPanel() {
     const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    const named = Invites.view(operator, operatorActs);
     const panel = h("div", { class: "panel stack" }, [
-      h("p", { class: "note" }, `${operator.accounts} of ${operator.maxAccounts} accounts. Counts only: the hub cannot read what any account holds.`),
+      h("p", { class: "note" }, `${operator.accounts} of ${operator.maxAccounts} accounts. You see activity counts, never content: the hub cannot read what any account holds.`),
       operator.backups ? h("p", { class: "note", id: "backup-state" }, backupLine(operator.backups)) : null,
       operator.backups?.on && operator.backups.offsite ? h("p", { class: "note", id: "offsite-state" }, offsiteLine(operator.backups.offsite)) : null,
-      h("ul", { class: "list" }, operator.rows.map((r) => h("li", { "data-account": String(r.account) }, [
-        h("div", { class: "grow" }, [
-          h("span", { class: "rank-name" }, r.yours ? `Account ${r.account} (yours)` : `Account ${r.account}`),
-          h("span", { class: "note" }, `${r.workshops} workshop${r.workshops === 1 ? "" : "s"} (${r.online} online) · ${r.passkeys} passkey${r.passkeys === 1 ? "" : "s"} · ${r.phones} with notifications · ${mb(r.bytes)} · ${r.encryption === "required" ? "" : `older account: encryption ${r.encryption} · `}${r.lastSeenAt ? `seen ${ago(r.lastSeenAt)}` : "not seen yet"} · made ${r.createdAt ? new Date(r.createdAt).toLocaleDateString() : "before accounts"}`),
-        ]),
-        r.yours ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
-      ]))),
+      h("ul", { class: "list" }, named.accounts.map((a) => {
+        const r = a.row;
+        return h("li", { "data-account": String(r.account) }, [
+          h("div", { class: "grow" }, [
+            nameButton(a.title, a.name ? () => labelSheet(a) : null),
+            a.name ? h("span", { class: "note" }, `Account ${r.account} · ${a.joined}${a.note ? ` · “${a.note}”` : ""}`) : h("span", { class: "note" }, a.unopened ? `${a.joined} · its name opens on a device with the account key` : a.joined),
+            h("span", { class: "note" }, `${r.workshops} computer${r.workshops === 1 ? "" : "s"} (${r.online} online) · ${r.passkeys} passkey${r.passkeys === 1 ? "" : "s"} · ${r.phones} with notifications · ${mb(r.bytes)} · ${r.encryption === "required" ? "" : `older account: encryption ${r.encryption} · `}${r.lastSeenAt ? `active ${ago(r.lastSeenAt)}` : "not active yet"}`),
+          ]),
+          a.nameable && operatorActs ? h("button", { type: "button", class: "small", onclick: () => labelSheet(a) }, "Name it") : null,
+          r.yours ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
+        ]);
+      })),
     ]);
     if (signupLink && Date.parse(signupLink.expiresAt) > Date.now()) {
-      panel.append(linkRow(signupLink, `Sign-up link${signupLink.copied ? ", copied" : ""}: one new account, one use, until ${new Date(signupLink.expiresAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`, "Sign-up link copied."));
+      panel.append(linkRow(signupLink, `Sign-up link${signupLink.name ? ` for ${signupLink.name}` : ""}${signupLink.copied ? ", copied" : ""}: one new account, one use, until ${new Date(signupLink.expiresAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`, "Sign-up link copied."));
     }
-    const links = operator.signups.filter((l) => l.state === "open" || Date.parse(l.usedAt || l.revokedAt || l.expiresAt) > Date.now() - 7 * 864e5);
-    if (links.length) {
-      panel.append(h("ul", { class: "list" }, links.map((l) => h("li", {}, [
+    if (named.links.length) {
+      panel.append(h("h3", { class: "subgroup" }, "Sign-up links"));
+      panel.append(h("ul", { class: "list", id: "signup-links" }, named.links.map((l) => h("li", { "data-signup": l.link.id }, [
         h("div", { class: "grow" }, [
-          h("span", { class: "rank-name" }, `Sign-up link made ${new Date(l.createdAt).toLocaleDateString()}`),
-          h("span", { class: "note" }, l.state === "open" ? `Open until ${new Date(l.expiresAt).toLocaleDateString()}` : l.state === "used" ? `Used ${ago(l.usedAt)}` : l.state === "revoked" ? `Revoked ${ago(l.revokedAt)}` : "Expired"),
+          nameButton(l.title, operatorActs ? () => labelSheet(l) : null),
+          h("span", { class: "note" }, `${l.note ? `“${l.note}” · ` : ""}${l.line}`),
         ]),
-        l.state === "open" ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l) }, "Revoke") : null,
+        l.link.state === "open" ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l.link) }, "Revoke") : null,
       ]))));
     }
-    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: newSignup }, "Make a sign-up link")]));
+    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
     return panel;
+  }
+
+  /** A row's name: tap to rename where it can be. */
+  function nameButton(text, onclick) {
+    return onclick ? h("button", { type: "button", class: "rank-name link-button", onclick, "aria-label": `Rename ${text}` }, text) : h("span", { class: "rank-name" }, text);
+  }
+
+  /** The name sheet for a new link (item null), a link's rename, or an account's: name and note sealed here, never sent in the clear. */
+  function labelSheet(item) {
+    const making = !item;
+    const canSeal = Boolean(operatorActs);
+    const name = h("input", { type: "text", maxlength: String(Invites.NAME_MAX), placeholder: "Who is this for?", "aria-label": "Name", value: item?.name || "", autocomplete: "off", enterkeyhint: "next" });
+    const note = h("input", { type: "text", maxlength: String(Invites.NOTE_MAX), placeholder: "Note (optional)", "aria-label": "Note", value: item?.note || "", autocomplete: "off", enterkeyhint: "done" });
+    const error = h("p", { class: "error", role: "status" });
+    const submit = async () => {
+      try {
+        if (making) await newSignup(canSeal ? { name: name.value, note: note.value } : null);
+        else await saveLabel(item, { name: name.value, note: note.value });
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    };
+    const body = showSheet([
+      h("h2", { id: "sheet-title" }, making ? "Make a sign-up link" : item.name ? `Rename ${item.name}` : item.row ? `Name account ${item.row.account}` : "Name the link"),
+      canSeal
+        ? h("div", { class: "stack" }, [
+          h("label", { class: "field" }, [h("span", {}, "Name"), name]),
+          h("label", { class: "field" }, [h("span", {}, "Note"), note]),
+          h("p", { class: "note" }, "Only your devices with the account key can read the name and note; the hub keeps them encrypted."),
+        ])
+        : h("p", { class: "note" }, "This device doesn't hold the account key yet, so it can't name the link. The link works the same without a name."),
+      making ? h("p", { class: "note" }, "One new, empty account, one use, for 7 days.") : null,
+      error,
+      h("div", { class: "row" }, [
+        h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"),
+        h("button", { type: "button", class: "primary", onclick: submit }, making ? "Make link" : "Save"),
+      ]),
+    ]);
+    (canSeal ? name : body.querySelector(".primary"))?.focus({ preventScroll: true });
+  }
+
+  /** A new name and note: on the link that made the account, else on the account itself (Name it). */
+  async function saveLabel(item, label) {
+    const clean = Invites.clean(label);
+    // withFaceId stays the first await (Safari opens the passkey sheet only from the tap); sealing inside send is synchronous.
+    const acts = operatorActs;
+    if (!acts) throw new Error("This device doesn't hold the account key yet.");
+    const link = item.link || null;
+    await withFaceId(() => (link ? api("PUT", `/api/signup-invites/${encodeURIComponent(link.id)}/label`, { sealedLabel: Invites.sealLink(acts, link.id, clean) }) : api("PUT", `/api/operator/accounts/${encodeURIComponent(item.row.ref)}/label`, { sealedLabel: Invites.sealAccount(acts, item.row.ref, clean) })));
+    closeSheet();
+    toast("Saved.");
+    await refreshLists();
+    render();
   }
 
   function backupLine(b) {
@@ -3484,16 +3546,19 @@
   }
 
   /** A 7-day, one-use link that makes a new, empty account; the operator sends it to the person it is for. */
-  async function newSignup() {
-    try {
-      const { id, url, expiresAt } = await withFaceId(() => api("POST", "/api/signup-invites"));
-      // After the request (and any Face ID check) the tap is spent: iOS refuses this write, so the link's own Copy button does it.
-      const copied = await tryCopy(url);
-      signupLink = { id, url, expiresAt, copied };
-      toast(copied ? "Sign-up link copied." : "Sign-up link made: tap Copy next to it.");
-    } catch (error) {
-      toast(error.message, true);
-    }
+  /** label: { name, note } from the sheet, sealed to the id this phone picks; null where this device holds no account key. Throws to the sheet. */
+  async function newSignup(label) {
+    const clean = label ? Invites.clean(label) : null;
+    // withFaceId stays the first await (Safari opens the passkey sheet only from the tap); sealing inside send is synchronous.
+    const acts = clean ? operatorActs : null;
+    if (clean && !acts) throw new Error("This device doesn't hold the account key yet.");
+    const linkId = crypto.randomUUID();
+    const { id, url, expiresAt } = await withFaceId(() => api("POST", "/api/signup-invites", clean ? { id: linkId, sealedLabel: Invites.sealLink(acts, linkId, clean) } : {}));
+    closeSheet();
+    // After the request (and any Face ID check) the tap is spent: iOS refuses this write, so the link's own Copy button does it.
+    const copied = await tryCopy(url);
+    signupLink = { id, url, expiresAt, copied, name: clean?.name || null };
+    toast(copied ? "Sign-up link copied." : "Sign-up link made: tap Copy next to it.");
     await refreshLists();
     render();
   }
@@ -3663,6 +3728,7 @@
     try {
       [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator && !DESKTOP ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
       if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
+      operatorActs = operator ? await openerOrNull() : null;
       // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
       if (pairing && workshops?.some((w) => !pairing.before.includes(w.id))) pairing = null;
     } finally {
@@ -3713,6 +3779,8 @@
     panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", onclick: signOut }, "Sign out")]));
     // The hub's own account cannot go; on a computer a golem could press it.
     if (me && !me.operator && !DESKTOP) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", onclick: deleteOwnAccount }, "Delete account")]));
+    // An invited account is told what the hub's operator sees of it, as on its sign-up page.
+    if (me && !me.operator) panel.append(h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES));
     return panel;
   }
 
@@ -4012,6 +4080,7 @@
       h("p", {}, welcome || (DESKTOP
         ? grant ? `Set up this computer: ${CHECK} saves a passkey that signs you in from now on.` : `Your Golemworks account: the same settings as Mobile. Sign in with ${CHECK} on this computer, or with another device.`
         : grant ? "Set up this device: Face ID saves a passkey that signs you in from now on." : "Your workshops' overlords and golems, and what they need from you.")),
+      grant?.signup ? h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES) : null,
       button,
       DESKTOP && !grant ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
       DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,

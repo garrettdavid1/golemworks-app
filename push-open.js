@@ -54,6 +54,18 @@
 
   const plainNote = (data) => ({ title: line(data?.title, 200) || "Golemworks", body: line(data?.body, 1000), tag: line(data?.tag, 200) || undefined, url: inApp(data?.url || "/#fleet") });
 
+  /** "A sign-up link was used" names the link when its sealed name opens here (README "Named sign-up links"); otherwise the note as it came. */
+  function named(note, label, E, keys) {
+    if (!label || !keys || !/^A sign-up link was used/.test(note.body)) return note;
+    try {
+      const { accountId, linkId, sealed } = label;
+      const name = line(E.decryptRecord(keys.accountKeys, { accountId, workshopId: "operator", kind: "signup-label", id: String(linkId) }, sealed).body?.name, 60);
+      return name ? { ...note, body: note.body.replace(/^A sign-up link was used/, `${name}'s sign-up link was used`) } : note;
+    } catch {
+      return note;
+    }
+  }
+
   let queue = Promise.resolve();
   /** What to show for one push's data: { title, body, tag, url }. One at a time, so two pushes never race on the seen seqs. */
   function openPush(data, { E, loadKeys, seen }) {
@@ -66,7 +78,7 @@
     try {
       const keys = E ? (await E.init(), await loadKeys()) : null;
       // With a key here the account is encrypted: a plaintext push about a golem is something the hub made up.
-      if (!data?.sealed) return !keys || HUB_TAGS.test(String(data?.tag || "")) ? plainNote(data) : FALLBACK;
+      if (!data?.sealed) return !keys || HUB_TAGS.test(String(data?.tag || "")) ? named(plainNote(data), data?.label, E, keys) : FALLBACK;
       if (!keys) return FALLBACK;
       const { accountId, workshopId, envelope } = data.sealed;
       const { body, seq } = E.decryptRecord(keys.accountKeys, { accountId, workshopId, ...CONTEXT }, envelope);
