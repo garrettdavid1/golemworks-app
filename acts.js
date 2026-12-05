@@ -1,4 +1,4 @@
-// Encrypted actions on the phone (README "Encrypted actions"): answers, messages and files sealed for a workshop; replies, relays and the security log opened.
+// Encrypted actions on the phone (README "Encrypted actions"): answers, messages and files sealed for a workshop; replies and relays opened.
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -97,16 +97,6 @@
     return items;
   }
 
-  /** Security-log entries golemd sealed (approvals from the phone), opened for the list; the hub's own entries (passkeys, limits) stay as they are. */
-  function openLog(acts, entries) {
-    for (const entry of entries || []) {
-      if (!entry.sealed) continue;
-      const body = acts?.open(entry.workshopId, "security", entry.id, entry.sealed);
-      Object.assign(entry, body ? { golem: body.golem, kind: body.kind, what: body.what, choice: body.choice } : { what: NOT_OPENED, choice: "" });
-    }
-    return entries;
-  }
-
   const attachedOnly = (files) => (Array.isArray(files) && files.length ? `(${files.length} attachment${files.length === 1 ? "" : "s"})` : "");
 
   /** An act goes plain to a workshop holding no account key yet: only before require, never to one this phone opened sealed. */
@@ -140,5 +130,5 @@
     };
   }
 
-  return { create, openThread, openLog, localMemo, plainFor };
+  return { create, openThread, localMemo, plainFor };
 });

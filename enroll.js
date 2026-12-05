@@ -461,7 +461,7 @@
   }
 
   // What Start over loses, plainly: only what this account's devices could read goes; tasks come back from a computer.
-  const START_OVER = "Start over? Your hub forgets every device and what only they could read: the feed, history and messages it holds and the security log entries only your devices could read. Tasks come back from your computers once one is approved again. Then approve each computer and Mobile device again, checking the code matches on both screens.";
+  const START_OVER = "Start over? Your hub forgets every device and what only they could read: the feed, history and messages it holds. Tasks come back from your computers once one is approved again. Then approve each computer and Mobile device again, checking the code matches on both screens.";
 
   const longDay = (iso) => new Date(iso).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 

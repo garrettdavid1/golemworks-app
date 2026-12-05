@@ -52,7 +52,6 @@
   let pairing = null; // { code, expiresAt, before } shown on Settings; before: the workshop ids when it was made
   let workshops = null; // with createdAt, for Workshops list
   let link = null; // the workshop link: on, and each workshop's work limits (GET /api/link)
-  let securityLog = null; // approvals and resumes sent from a phone (Settings > Approvals from Mobile)
   let passkeys = null;
   let services = null; // deployed apps that file tasks with their own token (GET /api/services)
   let operator = null; // the hub operator's counts and sign-up links (GET /api/operator), on the operator's phone only
@@ -3279,7 +3278,7 @@
     { id: "overlord", name: "Overlord", parts: ["overlords", "link"] },
     { id: "mobile", name: "Mobile", parts: ["workshops", "install"] },
     { id: "voice", name: "Voice", parts: ["voice"] },
-    { id: "account", name: "Account", parts: ["encryption", "device", "approvals", "services", "accounts", "requests"] },
+    { id: "account", name: "Account", parts: ["encryption", "device", "services", "accounts", "requests"] },
     { id: "changelog", name: "Changelog", parts: ["changelog"] },
   ];
 
@@ -3303,7 +3302,6 @@
     if (part === "link") return link && link.workshops.length > 1 ? group("Workshop link", linkPanel()) : [];
     if (part === "voice") return voices ? [h("div", { class: "panel stack" }, [voiceRow()])] : [];
     if (part === "device") return group(DESKTOP ? "Passkeys" : "This device", phonePanel());
-    if (part === "approvals") return group(DESKTOP ? "Approvals and security changes" : "Approvals from Mobile", approvalsPanel());
     if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
     if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
     // Send a request (public/requests.js): every account but the operator's, once the hub is set up for them.
@@ -3369,7 +3367,7 @@
   /** The Settings screen (#settings, or the older #overlords): the phone's list of pages or the open page; the desktop app's Account view is one page, Encryption first. */
   function overlordsView() {
     if (!feed) return loading();
-    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "approvals", "accounts", "requests", "changelog"].flatMap(settingsPart);
+    if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "accounts", "requests", "changelog"].flatMap(settingsPart);
     const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
     return page ? page.parts.flatMap(settingsPart) : [settingsList()];
   }
@@ -3378,17 +3376,6 @@
   function backToSettings() {
     if (history.state?.underList) history.back();
     else location.replace("#settings");
-  }
-
-  /** Every approval, gate decision, Resume and Unpause sent from a phone in the last 7 days: when, what, from where. */
-  function approvalsPanel() {
-    if (!securityLog) return h("p", { class: "note" }, "Loading");
-    if (!securityLog.length) return h("p", { class: "note" }, "None in the last 7 days.");
-    return h("ul", { class: "panel history approvals" }, securityLog.slice(0, 20).map((e) => h("li", {}, [
-      h("time", { datetime: e.at }, `${dayHeading(e.at)} ${clockTime(e.at)} · ${e.device || "a device"} at ${e.client || "?"}`),
-      h("div", {}, `${e.golem ? `${e.golem}: ` : ""}${e.choice}`),
-      h("div", { class: "status" }, e.what),
-    ])));
   }
 
   function rankList() {
@@ -3942,8 +3929,7 @@
 
   async function refreshLists() {
     try {
-      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", `/api/operator?zone=${timeZone()}`).catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
-      if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
+      [workshops, passkeys, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", `/api/operator?zone=${timeZone()}`).catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
       operatorActs = operator ? await openerOrNull() : null;
       // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
       if (pairing && workshops?.some((w) => !pairing.before.includes(w.id))) pairing = null;
