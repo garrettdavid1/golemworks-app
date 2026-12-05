@@ -241,6 +241,9 @@
   // Send a request's form (public/requests.js); it keeps what was typed across re-renders.
   const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => lastScreen, rerender: () => render() }) : null;
 
+  /** This device's time zone, as a query value. */
+  const timeZone = () => encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+
   async function api(method, path, body) {
     const response = await fetch(HUB + path, {
       method,
@@ -3783,7 +3786,7 @@
 
   async function refreshLists() {
     try {
-      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", "/api/operator").catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
+      [workshops, passkeys, securityLog, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/security-log").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", `/api/operator?zone=${timeZone()}`).catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
       if (securityLog?.some((e) => e.sealed)) securityLog = Acts.openLog(await openerOrNull(), securityLog);
       operatorActs = operator ? await openerOrNull() : null;
       // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
@@ -4318,7 +4321,7 @@
 
   async function loadWaiting() {
     try {
-      const view = await api("GET", `/api/waiting?today=${localDay()}&tz=${new Date().getTimezoneOffset()}`);
+      const view = await api("GET", `/api/waiting?today=${localDay()}&tz=${new Date().getTimezoneOffset()}&zone=${timeZone()}`);
       let next = sealed ? sealed.waiting(view, feed) : view;
       // Sealed tasks (or ones this phone has seen sealed): the hub cannot pick the ones that need you, so this device does from its merged list.
       if ((feed?.encryption?.tasksSealed || taskReader?.sticky(myAccount())) && typeof GolemworksSealed !== "undefined") {
