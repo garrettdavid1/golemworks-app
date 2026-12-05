@@ -254,6 +254,47 @@
     return data;
   }
 
+  // ---------- Chat's mic (public/chat-mic.js) ----------
+
+  let phoneMic = null;
+  /** The app's one mic for this source, or null: no way to turn speech into text here, so no mic is drawn. */
+  function micFor() {
+    const source = typeof PhoneMic === "undefined" ? null : PhoneMic.sourceOf({ me, desktop: DESKTOP });
+    if (!source) return null;
+    if (phoneMic?.source !== source) phoneMic = PhoneMic.create({ source, transcribe: transcribeHere, onWords: wordsInto, say: (key, line) => (line ? sayError(key, line) : clearError(key)) });
+    return phoneMic;
+  }
+  // A recording stops, unsent, when the app is left: the phone's mic is never live behind another app or a locked screen.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") phoneMic?.cancel();
+  });
+
+  /** The hub's Whisper: the recording goes up as WAV, its words come back; the hub keeps neither. */
+  async function transcribeHere(wav) {
+    const response = await fetch(`${HUB}/api/stt`, { method: "POST", credentials: CREDENTIALS, headers: { "Content-Type": "audio/wav" }, body: wav });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `The recording could not be turned into text (HTTP ${response.status}).`);
+    return data;
+  }
+
+  /** Words from the mic go where the cursor is in that key's box (or into its draft when the box is not drawn); never sent. */
+  function wordsInto(key, text) {
+    const box = [...document.querySelectorAll("textarea[data-draft]")].find((el) => el.dataset.draft === key);
+    const value = box ? box.value : drafts.get(key)?.text || "";
+    const at = box ? box.selectionStart ?? value.length : value.length;
+    const to = box ? box.selectionEnd ?? at : at;
+    const before = value.slice(0, at);
+    const after = value.slice(to);
+    const words = `${before && !/\s$/.test(before) ? " " : ""}${text}${after && !/^\s/.test(after) ? " " : ""}`;
+    drafts.set(key, { ...(drafts.get(key) || { option: null }), text: before + words + after });
+    if (!box) return;
+    box.value = before + words + after;
+    const cursor = before.length + words.length;
+    box.setSelectionRange?.(cursor, cursor);
+    box.dispatchEvent(new Event("input"));
+    box.focus();
+  }
+
   // ---------- attachments ----------
 
   const MAX_FILES = 10;
@@ -1930,7 +1971,10 @@
       } else if (pickOnly) box.placeholder = "Pick an option above, or Not now";
       else if (parent) (box.placeholder = "Reply in thread"), box.setAttribute("aria-label", "Reply in thread");
       if (holding) box.placeholder = "Sending your answer";
-      form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, h("button", { type: "submit", class: "primary chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
+      box.dataset.draft = key;
+      // A mic only where the phone can turn speech into text (the hub's Whisper or its own); the words land in the box, never sent.
+      const mic = !offline && !pickOnly && !holding ? micFor() : null;
+      form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, mic?.button(key, { h }), h("button", { type: "submit", class: "primary chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
       // As tall as its words up to the CSS cap of five lines, then it scrolls.
       const grow = () => {
         box.style.height = "auto";
@@ -3020,6 +3064,7 @@
 
   function closeSheet() {
     stopReading();
+    phoneMic?.cancel();
     closeReplies({ focus: false });
     player?.stop();
     savePlace(document.getElementById("sheet-quiet"));

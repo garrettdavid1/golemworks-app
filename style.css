@@ -663,6 +663,15 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .chat-plus:hover:not(:disabled) { color: var(--accent); }
 .chat-plus .attach-icon { width: 26px; height: 26px; stroke-width: 2; }
 .chat-form .attach-bar:not(:has(li)) { display: none; }
+/* Chat's mic (public/chat-mic.js): beside Send, red and pulsing while it records, the time running under it. */
+.chat-mic { flex: none; position: relative; width: 44px; min-height: 44px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+.chat-mic:hover:not(:disabled) { color: var(--accent); }
+.chat-mic .chat-mic-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.chat-mic[data-state="recording"] { background: #d93636; color: #fff; animation: chat-mic-pulse 1.4s ease-in-out infinite; }
+.chat-mic[data-state="working"] { opacity: 0.6; }
+.chat-mic-time { position: absolute; bottom: -14px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes chat-mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(217, 54, 54, 0.5); } 50% { box-shadow: 0 0 0 6px rgba(217, 54, 54, 0); } }
+@media (prefers-reduced-motion: reduce) { .chat-mic[data-state="recording"] { animation: none; } }
 /* A golem's slash commands (public/slash-commands.js): over the chat's row or under the sheet's box, in the flow so the keyboard never covers it. */
 .slash-list { list-style: none; margin: 0; padding: 4px; max-height: min(38vh, 300px); overflow: hidden auto; overscroll-behavior: contain; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 14px; }
 .slash-list[hidden] { display: none; }
