@@ -769,6 +769,12 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 
 /* The overlay tour (public/tour.js): a ring around the anchor, the card in the other half of the screen. */
 .tour { position: fixed; inset: 0; z-index: 100; }
+.tour.veil { background: rgb(5 8 18 / 0.66); }
+.tour-card.center { top: 22%; bottom: auto; }
+/* Fleet's Start here row (README "Mobile welcome"): a line, never a pop-up. */
+.start-here { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.start-here p { margin: 0; }
+.start-here strong { color: var(--accent); }
 .tour-ring { position: fixed; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 100vmax rgb(5 8 18 / 0.66); pointer-events: none; }
 .tour-card { position: fixed; left: 12px; right: 12px; max-width: 420px; margin: 0 auto; bottom: max(90px, calc(env(safe-area-inset-bottom) + 90px - var(--frame-short, 0px))); display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; max-height: 60vh; overflow-y: auto; }
 .tour-card.above { top: calc(env(safe-area-inset-top) + var(--edge-blur) + 12px); bottom: auto; }

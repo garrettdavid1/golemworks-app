@@ -759,7 +759,9 @@
 
   /** The banner while anything is unencrypted (public/encryption-guide.js): its button opens Settings at Encryption; Later hides it until the page reloads. */
   function showBanner() {
-    const said = !bannerLater && typeof EncryptionGuide !== "undefined" ? EncryptionGuide.banner(feed?.encryption, enroll?.view(), { desktop: DESKTOP, screen: screen === "overlords" && !settingsPage ? "settings" : screen }) : null;
+    // Held while the welcome is open: a new user sees only the welcome.
+    const welcome = typeof Tour !== "undefined" && Tour.open();
+    const said = !bannerLater && !welcome && typeof EncryptionGuide !== "undefined" ? EncryptionGuide.banner(feed?.encryption, enroll?.view(), { desktop: DESKTOP, screen: screen === "overlords" && !settingsPage ? "settings" : screen }) : null;
     const key = said ? `${said.title}|${said.action}` : "";
     bannerNode.hidden = !said;
     // Rebuilt only when it says something new, so a poll never swaps a button under a finger.
@@ -1458,13 +1460,44 @@
     return all.filter((g) => (!filters.workshop || g.workshopId === filters.workshop) && (!filters.workspace || g.workspace === filters.workspace) && g.type !== "overlord");
   }
 
-  /** The Overlords group with none to show: a computer not approved yet says what is left and where (Enroll.fleetNote), with a way back to this phone's step; else none runs. */
+  /** The Overlords group with none to show: a computer not approved yet says what is left and where (Enroll.fleetNote), with a way back to this phone's step; else the Overlord, always on, is starting. */
   function noOverlord() {
     const said = typeof Enroll !== "undefined" ? Enroll.fleetNote(feed, enroll?.view() || null) : null;
-    if (!said) return [h("p", { class: "note" }, "No overlord is running.")];
+    const shop = (feed?.workshops || []).find((w) => w.online) || feed?.workshops?.[0];
+    if (!said) return [h("p", { class: "note" }, `The Overlord on ${shop?.name || "your computer"} is starting. It shows here when it is up.`)];
     const card = h("div", { class: "card attention", "data-approval": true }, [h("p", {}, said.text)]);
     if (said.phone && enroll) card.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small primary", onclick: () => enroll.reopen() }, "Show the request")]));
     return [card];
+  }
+
+  /** Where to start, on every open and never in the way (README "Mobile welcome"): the first Overlord's Chat, and what waits on you. */
+  function startHereRow(rows) {
+    const overlord = rows.find((row) => row.golem)?.golem || null;
+    const waiting = needCount();
+    return h("div", { class: "start-here", "data-tour": "start-here" }, [
+      h("p", {}, [h("strong", {}, "Start here: "), overlord ? `Tell ${overlord.label || "the Overlord"} what you want done.` : "The Overlord shows here once it is up."]),
+      h("div", { class: "row" }, [
+        h("button", { type: "button", class: "small primary", "data-tour": "start-here-chat", disabled: !overlord, onclick: () => openOverlordChat() }, "Open Chat"),
+        waiting ? h("button", { type: "button", class: "small", onclick: () => (location.hash = "#waiting") }, `${waiting} waiting on you`) : null,
+      ]),
+    ]);
+  }
+
+  /** The first Overlord's Chat; prefill: words put in its empty message box, never sent. False when no Overlord runs. */
+  async function openOverlordChat({ prefill = "" } = {}) {
+    const g = overlordRows().find((row) => row.golem)?.golem;
+    if (!g) return false;
+    const key = `message:${g.workshopId}/${g.golemId}`;
+    if (prefill && !drafts.get(key)?.text) drafts.set(key, { option: null, text: prefill });
+    await openGolem(g);
+    // Chat's composer keeps the draft; a sheet without Chat (golemd sends no Chat feed) has a plain Message box.
+    const box = [...sheet.querySelectorAll("textarea[data-draft]")].find((el) => el.dataset.draft === key) || sheet.querySelector(`textarea[aria-label="Message ${g.label || g.name}"]`);
+    if (box && prefill) {
+      if (!box.value) box.value = prefill;
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+    return true;
   }
 
   function fleetView() {
@@ -1485,6 +1518,7 @@
     // A golem that just closed stays in its place a moment as it crumbles (Golems.withGhosts).
     const shown = hasGolems() ? Golems.withGhosts(golems) : golems.map((pane) => ({ pane, ghost: false }));
     const board = h("div", { class: "cards", id: "board" });
+    board.append(startHereRow(rows));
     board.append(h("h2", { class: `group${asking ? " needs" : ""}` }, asking ? `Overlords · ${asking} need${asking === 1 ? "s" : ""} you` : "Overlords"));
     for (const row of rows) {
       if (row.golem) board.append(row.paused || row.updateFailed || row.asks.length ? needCard(row.golem, row.asks, row.paused, row.updateFailed) : card(row.golem));
@@ -3212,13 +3246,25 @@
   }
 
   function tourRow() {
-    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Tour"), h("span", { class: "note" }, "A short walk through Mobile.")]), h("button", { type: "button", class: "small", onclick: startTour }, "Take the tour")]);
+    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Welcome"), h("span", { class: "note" }, "A one-minute welcome to Golemworks and Mobile.")]), h("button", { type: "button", class: "small", onclick: () => startTour() }, "Show the welcome")]);
   }
 
-  function startTour() {
+  // first: it opened unasked on a new device, where nothing in What's new is new to its user.
+  function startTour({ first = false } = {}) {
+    if (first && feed?.whatsNew?.length) markSeen(feed.whatsNew);
     // The tour's screens replace the entry, so a Settings page's back arrow goes to the list.
     const go = (hash) => (history.replaceState({ underList: false }, "", hash), route());
-    Tour.start({ h, go, done: (key) => (key === "pair" ? Boolean(feed?.workshops.length) : key === "notify" && typeof Notification !== "undefined" && Notification.permission === "granted" && subscribed === true) });
+    const paired = () => Boolean(feed?.workshops.length);
+    Tour.start({
+      h,
+      go,
+      done: (key) => key === "notify" && typeof Notification !== "undefined" && Notification.permission === "granted" && subscribed === true,
+      has: (need) => (need === "workshop" ? paired() : need === "no-workshop" ? !paired() : false),
+      onClose: showBanner,
+      // Done lands in the Overlord's Chat with a first message ready, as on the computer; Skip leaves the screen as it was.
+      onEnd: (how) => how === "done" && openOverlordChat({ prefill: Tour.FIRST_MESSAGE }).catch(() => {}),
+    });
+    showBanner();
   }
 
   /** The list of pages (#settings); Account is marked while a device or a passkey waits on an answer there. */
@@ -4713,6 +4759,11 @@
     } catch {
       me = null;
     }
+    // A browser signed in here before (set below on every start): it already knows Mobile, so the welcome waits for Settings.
+    let knownDevice = true;
+    try {
+      knownDevice = Boolean(localStorage.getItem("golemworks-signed-in"));
+    } catch {}
     try {
       // The one-address site's front page sends a browser that has signed in straight to the app (site/gate.js).
       if (me?.signedIn) localStorage.setItem("golemworks-signed-in", "1");
@@ -4737,8 +4788,11 @@
     landingUntil = Date.now() + LANDING_MS;
     await load();
     schedule();
-    // Unasked only for an account with no computer yet, and never over Set up your computer, where a new sign-up lands.
-    if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !feed.workshops.length && !Tour.seen() && screen !== "start") startTour();
+    // Unasked once on each new phone or browser (README "Mobile welcome"), never over Set up your computer, where a new sign-up lands.
+    if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !Tour.seen() && screen !== "start") {
+      if (knownDevice && feed.workshops.length) Tour.remember();
+      else startTour({ first: true });
+    }
   }
 
   // A change on any surface (this page, the phone, the desktop) shows on the others at once: the hub says what to fetch again.
