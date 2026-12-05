@@ -3,6 +3,9 @@
 const PhoneMic = (() => {
   const MAX_MS = 3 * 60 * 1000;
   const RATE = 16000;
+  // Send while recording waits this long for the words before it gives up and sends nothing (a 3-minute recording on a busy hub fits).
+  const SETTLE_MS = 120 * 1000;
+  const SETTLE_LATE = "Still turning your words into text, so nothing was sent. They will land in the box when ready.";
   // Safari records MP4 (AAC); the others are for browsers that have WebM.
   const TYPES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
 
@@ -72,7 +75,24 @@ const PhoneMic = (() => {
     let take = null; // { key, stream, recorder, recognition, parts, words, started, ticker, cancelled }
     const buttons = new Set(); // drawn buttons: { button, key, time }
 
-    const label = () => (state === "recording" ? "Stop recording" : state === "working" ? "Turning your words into text" : "Record a message");
+    const label = () => (state === "recording" ? "Stop recording" : state === "working" ? "Turning your words into text" : state === "starting" ? "Starting the microphone" : "Record a message");
+    // Words under the button while it waits, not color alone; and one line read out at each change of state.
+    const shown = { starting: "Starting…", working: "Transcribing…" };
+    const spoken = { starting: "Starting the microphone", recording: "Recording", working: "Turning your words into text" };
+    let live = null;
+    function announce() {
+      const doc = win.document;
+      if (!doc?.createElement) return;
+      if (!live?.isConnected) {
+        live = doc.querySelector?.(".chat-mic-live") || doc.createElement("span");
+        live.className = "chat-mic-live sr-only";
+        live.setAttribute("role", "status");
+        live.setAttribute("aria-live", "polite");
+        doc.body?.append(live);
+      }
+      const line = spoken[state] || "";
+      if (live.textContent !== line) live.textContent = line;
+    }
     const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
     function paint() {
@@ -87,8 +107,11 @@ const PhoneMic = (() => {
         b.button.setAttribute("aria-pressed", String(mine && state === "recording"));
         // Another box's recording: this mic waits for it.
         b.button.disabled = state === "starting" || state === "working" || (state === "recording" && !mine);
-        b.time.textContent = mine && state === "recording" ? clock(now() - take.started) : "";
+        if (mine && (state === "starting" || state === "working")) b.button.setAttribute("aria-busy", "true");
+        else b.button.removeAttribute("aria-busy");
+        b.time.textContent = mine && state === "recording" ? clock(now() - take.started) : mine && shown[state] ? shown[state] : "";
       }
+      announce();
     }
 
     function release(mine) {
@@ -100,6 +123,8 @@ const PhoneMic = (() => {
       say(key, "");
       state = "starting";
       const mine = { key, stream: null, recorder: null, recognition: null, parts: [], words: [], started: 0, ticker: null, cancelled: false };
+      // Settled when this take is over: true once its words are in the box, false when they could not be made, null when nothing was said.
+      mine.done = new Promise((resolve) => (mine.settle = resolve));
       take = mine;
       paint();
       try {
@@ -120,6 +145,7 @@ const PhoneMic = (() => {
         take = null;
         state = "idle";
         paint();
+        mine.settle(null);
         return say(key, micError(error));
       }
       mine.started = now();
@@ -170,7 +196,7 @@ const PhoneMic = (() => {
       if (mine.finished) return;
       mine.finished = true;
       release(mine);
-      if (mine.cancelled) return;
+      if (mine.cancelled) return mine.settle(null);
       // The recording ended on its own (silence, the phone took the mic): the same as tapping stop.
       clearTimer(mine.ticker);
       state = "working";
@@ -186,10 +212,12 @@ const PhoneMic = (() => {
           if (!blob.size) throw new Error("Nothing was recorded. Try again.");
           ({ text } = await transcribe(await toWav(blob, win)));
         }
-        onWords(mine.key, text);
+        onWords(mine.key, text, { atEnd: Boolean(mine.atEnd) });
+        mine.settle(true);
         say(mine.key, "");
       } catch (error) {
         say(mine.key, error.message || "The recording could not be turned into text.");
+        mine.settle(false);
       }
       if (take === mine) take = null;
       state = "idle";
@@ -211,7 +239,26 @@ const PhoneMic = (() => {
       return el;
     }
 
-    return { button, cancel: () => end({ cancel: true }), state: () => state, source };
+    /** Send while this box records: stop and wait for the words (true), a failure (false), or null with nothing to wait on (no take here, or the microphone not on yet). */
+    function settle(key) {
+      const mine = take;
+      if (!mine || mine.key !== key) return Promise.resolve(null);
+      if (state === "starting") {
+        end({ cancel: true });
+        return Promise.resolve(null);
+      }
+      // Sent words join the end of the box, wherever the cursor has gone meanwhile.
+      mine.atEnd = true;
+      if (state === "recording") end();
+      // A recognizer that never says it ended must not hold Send for good; words that come later still land in the box, unsent.
+      const late = win.setTimeout?.(() => {
+        say(key, SETTLE_LATE);
+        mine.settle(false);
+      }, SETTLE_MS);
+      return mine.done.finally(() => win.clearTimeout?.(late));
+    }
+
+    return { button, settle, busy: (key) => take?.key === key, cancel: () => end({ cancel: true }), state: () => state, source };
   }
 
   function micIcon(h) {
@@ -230,7 +277,7 @@ const PhoneMic = (() => {
     return svg;
   }
 
-  return { create, sourceOf, encodeWav, toWav, micError, MAX_MS };
+  return { create, sourceOf, encodeWav, toWav, micError, MAX_MS, SETTLE_MS };
 })();
 
 if (typeof module !== "undefined") module.exports = PhoneMic;

@@ -260,6 +260,7 @@
   // ---------- Chat's mic (public/chat-mic.js) ----------
 
   let phoneMic = null;
+  const settlingKeys = new Set(); // boxes whose Send waits on a recording's words
   /** The app's one mic for this source, or null: no way to turn speech into text here, so no mic is drawn. */
   function micFor() {
     const source = typeof PhoneMic === "undefined" ? null : PhoneMic.sourceOf({ me, desktop: DESKTOP });
@@ -281,11 +282,11 @@
   }
 
   /** Words from the mic go where the cursor is in that key's box (or into its draft when the box is not drawn); never sent. */
-  function wordsInto(key, text) {
+  function wordsInto(key, text, { atEnd = false } = {}) {
     const box = [...document.querySelectorAll("textarea[data-draft]")].find((el) => el.dataset.draft === key);
     const value = box ? box.value : drafts.get(key)?.text || "";
-    const at = box ? box.selectionStart ?? value.length : value.length;
-    const to = box ? box.selectionEnd ?? at : at;
+    const at = box && !atEnd ? box.selectionStart ?? value.length : value.length;
+    const to = box && !atEnd ? box.selectionEnd ?? at : at;
     const before = value.slice(0, at);
     const after = value.slice(to);
     const words = `${before && !/\s$/.test(before) ? " " : ""}${text}${after && !/^\s/.test(after) ? " " : ""}`;
@@ -1896,6 +1897,21 @@
       sendErrors.delete(key);
       if (lead) sendErrors.delete(askKeyOf(lead));
       for (const slot of form.querySelectorAll(".send-errors")) fillErrors(slot);
+      // Send while this box records: the recording stops, its words join the end of what is typed, then it all goes; a failed transcription sends nothing.
+      if (phoneMic?.busy(key)) {
+        // One wait per box, even when the sheet redraws meanwhile and Send is tapped again on the new one.
+        if (settlingKeys.has(key)) return;
+        settlingKeys.add(key);
+        const sendButton = form.querySelector(".chat-send");
+        if (sendButton) sendButton.disabled = true;
+        const got = await phoneMic.settle(key).finally(() => settlingKeys.delete(key));
+        if (sendButton) sendButton.disabled = false;
+        if (got === false) return;
+        // Left meanwhile (the app hidden, the sheet closed or on another golem): the words stay in the box, unsent.
+        if (document.visibilityState === "hidden" || sheetGolem?.workshopId !== g.workshopId || sheetGolem?.golemId !== g.golemId) return;
+        // A redraw while it transcribed leaves this box behind: the words went to the box's draft.
+        if (!box.isConnected) box.value = drafts.get(key)?.text ?? box.value;
+      }
       if (answering) {
         // Settled elsewhere since the sheet drew (the desktop, a snooze): not sent, and the words stay in the box.
         const ask = chatQueue(g).find((a) => a.id === answering.id);
@@ -1906,6 +1922,7 @@
         const askKey = askKeyOf(ask);
         drafts.set(askKey, { ...(drafts.get(askKey) || { option: null }), text: box.value });
         for (const control of form.querySelectorAll("button, textarea")) control.disabled = true;
+        form.querySelector(".chat-send")?.setAttribute("aria-busy", "true");
         // The row's files go with the answer and stay under the row's key until it is sent; the chat stays where it was placed (G-108).
         if (await sendAnswer(ask, askKey, { files: key })) drafts.delete(key);
         if (sheetGolem === g) openGolem(g);
@@ -1916,6 +1933,8 @@
       const text = box.value.trim();
       if (!text && !attached.get(key)?.length) return sayError(key, "Write a message or attach a file first.");
       for (const control of form.querySelectorAll("button, textarea")) control.disabled = true;
+      // Sending: the round Send spins until the message is in (its bubble's Queued, then Sent, takes over).
+      form.querySelector(".chat-send")?.setAttribute("aria-busy", "true");
       try {
         const out = await withFaceId(async () => {
           const acts = await sealerFor(g.workshopId);
@@ -1936,6 +1955,7 @@
           box.value = "";
           box.style.height = "";
           for (const control of form.querySelectorAll("button, textarea")) control.disabled = false;
+          form.querySelector(".chat-send")?.removeAttribute("aria-busy");
           // The sent files' chips go with them: the row is made again, empty (repliesForm keeps a row it already made).
           if (repliesOpen?.root === parent) repliesOpen.formMark = null;
           // The golem as the newest feed has it: the row may be older than the sheet.
@@ -1947,6 +1967,7 @@
         forgetUploads(key, error);
         sayError(key, `Not sent. ${error.message}`);
       }
+      form.querySelector(".chat-send")?.removeAttribute("aria-busy");
       for (const control of form.querySelectorAll("button, textarea")) control.disabled = false;
     } });
     let slash = null; // the / list on this box (public/slash-commands.js), when it has one
