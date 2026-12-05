@@ -227,7 +227,7 @@ const PhoneMic = (() => {
     /** The mic for one composer: a round button beside Send. */
     function button(key, { h }) {
       const time = h("span", { class: "chat-mic-time" });
-      const el = h("button", { type: "button", class: "chat-mic", title: source === "device" ? "Record a message (your phone turns it into text)" : "Record a message" }, [micIcon(h), time]);
+      const el = h("button", { type: "button", class: "chat-mic", "data-tour": "chat-mic", title: source === "device" ? "Record a message (your phone turns it into text)" : "Record a message" }, [micIcon(h), time]);
       const entry = { button: el, key, time, drawn: false };
       el.addEventListener("click", () => {
         if (state === "idle") return begin(key);

@@ -1470,34 +1470,48 @@
     return [card];
   }
 
-  /** Where to start, on every open and never in the way (README "Mobile welcome"): the first Overlord's Chat, and what waits on you. */
+  /** Where to start until it is used (README "Mobile welcome"): the first Overlord's Chat, and what waits on you; gone for good once Open Chat is tapped or the Overlord gets a message from this phone. */
   function startHereRow(rows) {
+    if (typeof Tour !== "undefined" && Tour.startHereUsed()) return null;
     const overlord = rows.find((row) => row.golem)?.golem || null;
     const waiting = needCount();
+    const use = () => {
+      if (typeof Tour !== "undefined") Tour.useStartHere();
+      return openOverlordChat();
+    };
     return h("div", { class: "start-here", "data-tour": "start-here" }, [
       h("p", {}, [h("strong", {}, "Start here: "), overlord ? `Tell ${overlord.label || "the Overlord"} what you want done.` : "The Overlord shows here once it is up."]),
       h("div", { class: "row" }, [
-        h("button", { type: "button", class: "small primary", "data-tour": "start-here-chat", disabled: !overlord, onclick: () => openOverlordChat() }, "Open Chat"),
+        h("button", { type: "button", class: "small primary", "data-tour": "start-here-chat", disabled: !overlord, onclick: use }, "Open Chat"),
         waiting ? h("button", { type: "button", class: "small", onclick: () => (location.hash = "#waiting") }, `${waiting} waiting on you`) : null,
       ]),
     ]);
   }
 
-  /** The first Overlord's Chat; prefill: words put in its empty message box, never sent. False when no Overlord runs. */
-  async function openOverlordChat({ prefill = "" } = {}) {
+  /** The first Overlord's Chat; prefill: words put in its empty message box, never sent (replace: over a draft too, for a job picked from Things to try). False when no Overlord runs. */
+  async function openOverlordChat({ prefill = "", replace = false } = {}) {
     const g = overlordRows().find((row) => row.golem)?.golem;
     if (!g) return false;
     const key = `message:${g.workshopId}/${g.golemId}`;
-    if (prefill && !drafts.get(key)?.text) drafts.set(key, { option: null, text: prefill });
+    if (prefill && (replace || !drafts.get(key)?.text)) drafts.set(key, { option: null, text: prefill });
     await openGolem(g);
     // Chat's composer keeps the draft; a sheet without Chat (golemd sends no Chat feed) has a plain Message box.
     const box = [...sheet.querySelectorAll("textarea[data-draft]")].find((el) => el.dataset.draft === key) || sheet.querySelector(`textarea[aria-label="Message ${g.label || g.name}"]`);
     if (box && prefill) {
-      if (!box.value) box.value = prefill;
+      if (!box.value || replace) box.value = prefill;
+      box.dispatchEvent(new Event("input"));
       box.focus({ preventScroll: true });
-      box.setSelectionRange(box.value.length, box.value.length);
+      // A job's first <blank> is selected, so typing fills it in.
+      const blank = /<[^>]+>/.exec(box.value);
+      if (blank) box.setSelectionRange(blank.index, blank.index + blank[0].length);
+      else box.setSelectionRange(box.value.length, box.value.length);
     }
     return true;
+  }
+
+  // The Start here row is used once this phone sends the Overlord a message.
+  function sentTo(g) {
+    if (g.type === "overlord" && typeof Tour !== "undefined") Tour.useStartHere();
   }
 
   function fleetView() {
@@ -1518,11 +1532,17 @@
     // A golem that just closed stays in its place a moment as it crumbles (Golems.withGhosts).
     const shown = hasGolems() ? Golems.withGhosts(golems) : golems.map((pane) => ({ pane, ghost: false }));
     const board = h("div", { class: "cards", id: "board" });
-    board.append(startHereRow(rows));
+    const start = startHereRow(rows);
+    if (start) board.append(start);
     board.append(h("h2", { class: `group${asking ? " needs" : ""}` }, asking ? `Overlords · ${asking} need${asking === 1 ? "s" : ""} you` : "Overlords"));
+    let lit = false;
     for (const row of rows) {
-      if (row.golem) board.append(row.paused || row.updateFailed || row.asks.length ? needCard(row.golem, row.asks, row.paused, row.updateFailed) : card(row.golem));
-      else board.append(...(row.paused ? [pausedItem(row.paused)] : []), ...(row.updateFailed ? [updateFailedItem(row.updateFailed)] : []), ...row.asks.map(askItem));
+      if (row.golem) {
+        const node = row.paused || row.updateFailed || row.asks.length ? needCard(row.golem, row.asks, row.paused, row.updateFailed) : card(row.golem);
+        // The welcome's Overlord step lights the first one.
+        if (!lit) (node.dataset.tour = "overlord"), (lit = true);
+        board.append(node);
+      } else board.append(...(row.paused ? [pausedItem(row.paused)] : []), ...(row.updateFailed ? [updateFailedItem(row.updateFailed)] : []), ...row.asks.map(askItem));
     }
     if (!rows.length) board.append(...noOverlord());
     board.append(...whatsNewCard(), ...usageBlock());
@@ -1979,6 +1999,7 @@
           return api("POST", `/api/golems/${encodeURIComponent(g.workshopId)}/${encodeURIComponent(g.golemId)}/message`, payload);
         });
         await keepSent(out.said, attached.get(key));
+        sentTo(g);
         clearAttached(key);
         drafts.delete(key);
         // In the chat the new bubble's own Queued, then Sent, is the note (2026-11-20); a paused fleet or an unconfirmed send still says so.
@@ -2032,7 +2053,7 @@
       box.dataset.draft = key;
       // A mic only where the phone can turn speech into text (the hub's Whisper or its own); the words land in the box, never sent.
       const mic = !offline && !pickOnly && !holding ? micFor() : null;
-      form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, mic?.button(key, { h }), h("button", { type: "submit", class: "primary chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
+      form.append(...[errorSlot(key, lead && askKeyOf(lead)), attach?.bar, h("div", { class: "chat-composer" }, [attach?.button, box, mic?.button(key, { h }), h("button", { type: "submit", class: "primary chat-send", "data-tour": "chat-send", disabled: offline || pickOnly || holding, "aria-label": answering ? "Send answer" : "Send" }, "➤")].filter(Boolean)), foot ? h("span", { class: "item-foot" }, foot) : null].filter(Boolean));
       // As tall as its words up to the CSS cap of five lines, then it scrolls.
       const grow = () => {
         box.style.height = "auto";
@@ -2042,7 +2063,7 @@
       box.addEventListener("input", grow);
       // A draft put back by a redraw is sized once the row is on screen.
       if (box.value) requestAnimationFrame(grow);
-    } else form.append(...[box, takesFiles ? attachBar(key) : null, errorSlot(key)].filter(Boolean), h("div", { class: "answer-foot" }, [h("span", { class: "item-foot" }, foot ? foot : g.namesOnly ? "Arrives as a message from you; its workspace takes attachments only at the desktop" : "Arrives as a message from you"), h("button", { type: "submit", class: "primary small", disabled: offline }, "Send")]));
+    } else form.append(...[box, takesFiles ? attachBar(key) : null, errorSlot(key)].filter(Boolean), h("div", { class: "answer-foot" }, [h("span", { class: "item-foot" }, foot ? foot : g.namesOnly ? "Arrives as a message from you; its workspace takes attachments only at the desktop" : "Arrives as a message from you"), h("button", { type: "submit", class: "primary small", "data-tour": "chat-send", disabled: offline }, "Send")]));
     // / lists the golem's own slash commands (its sealed commands record), over the chat's row or under the sheet's box; a picked one runs as a command, not a message.
     // A thread takes words only: golemd turns a command down there.
     if (!offline && !g.namesOnly && !answering && !pickOnly && !parent && sealed && typeof SlashCommands !== "undefined") slash = SlashCommands.attach(box, { load: () => commandsOf(g), place: quiet ? form.querySelector(".chat-composer") : box.nextSibling });
@@ -2929,7 +2950,7 @@
     const was = document.getElementById("sheet-quiet");
     const carried = quiet && !sheet.hidden && was?.dataset.golem === quietKey(g) ? was : null;
     const place = carried && { top: carried.scrollTop, pinned: carried.chatKeeper?.pinned !== false };
-    const body = h("div", { class: `sheet-body${parts.chat ? " chat-sheet" : ""}${asking ? " asking" : ""}`, "data-needs": parts.chat ? needsMark(g) : null }, [
+    const body = h("div", { class: `sheet-body${parts.chat ? " chat-sheet" : ""}${asking ? " asking" : ""}`, "data-needs": parts.chat ? needsMark(g) : null, "data-tour": g.type === "overlord" ? "chat" : null }, [
       h("div", { class: "sheet-head" }, [
         h("div", { class: "sheet-grip", "aria-hidden": "true" }),
         h("div", { class: "row" }, [
@@ -3245,8 +3266,25 @@
     return DESKTOP ? group("Changelog", changes) : [changes];
   }
 
+  /** Settings > General's welcome and Things to try, the place the welcome's last-but-one step lights. */
   function tourRow() {
-    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Welcome"), h("span", { class: "note" }, "A one-minute welcome to Golemworks and Mobile.")]), h("button", { type: "button", class: "small", onclick: () => startTour() }, "Show the welcome")]);
+    return h("div", { class: "stack", "data-tour": "settings-welcome" }, [
+      h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Welcome"), h("span", { class: "note" }, "A walkthrough of the real controls, one at a time.")]), h("button", { type: "button", class: "small", onclick: () => startTour() }, "Show the welcome")]),
+      h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Things to try"), h("span", { class: "note" }, "Starter jobs for the Overlord, one tap each.")]), h("button", { type: "button", class: "small", onclick: thingsToTry }, "Things to try")]),
+    ]);
+  }
+
+  /** The welcome's starter jobs (Tour.JOBS) in a sheet: one tap types a job into the Overlord's Chat, never sent. */
+  function thingsToTry() {
+    const jobs = h("div", { class: "things-list" }, Tour.JOBS.map((job) => h("button", { type: "button", class: job.key === "own" ? "" : "primary", onclick: () => tryJob(job) }, job.label)));
+    showSheet([h("h2", { id: "sheet-title" }, "Things to try"), h("p", { class: "note" }, "One tap types the job into the Overlord's Chat. Fill in the blanks, then send it."), jobs, h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close"))]);
+  }
+
+  // A picked job: the Overlord's Chat with its words in the box ("Write my own": as the box was).
+  async function tryJob(job) {
+    closeSheet();
+    const opened = await openOverlordChat({ prefill: job.text, replace: Boolean(job.text) }).catch(() => false);
+    if (!opened) toast("The Overlord is not up yet. Things to try works once it shows on Fleet.");
   }
 
   // first: it opened unasked on a new device, where nothing in What's new is new to its user.
@@ -3255,14 +3293,19 @@
     // The tour's screens replace the entry, so a Settings page's back arrow goes to the list.
     const go = (hash) => (history.replaceState({ underList: false }, "", hash), route());
     const paired = () => Boolean(feed?.workshops.length);
+    const needs = { workshop: paired, "no-workshop": () => !paired(), overlord: () => Boolean(overlordRows().some((row) => row.golem)), mic: () => typeof PhoneMic !== "undefined" && Boolean(PhoneMic.sourceOf({ me, desktop: DESKTOP })) };
     Tour.start({
       h,
       go,
       done: (key) => key === "notify" && typeof Notification !== "undefined" && Notification.permission === "granted" && subscribed === true,
-      has: (need) => (need === "workshop" ? paired() : need === "no-workshop" ? !paired() : false),
+      has: (need) => Boolean(needs[need]?.()),
+      // The Chat steps open the Overlord's Chat for real; a later step's screen change closes it.
+      openChat: () => openOverlordChat().catch(() => {}),
+      closeChat: closeSheet,
+      chatOpen: () => !sheet.hidden && Boolean(sheet.querySelector('[data-tour="chat"]')),
       onClose: showBanner,
-      // Done lands in the Overlord's Chat with a first message ready, as on the computer; Skip leaves the screen as it was.
-      onEnd: (how) => how === "done" && openOverlordChat({ prefill: Tour.FIRST_MESSAGE }).catch(() => {}),
+      // A picked job lands in the Overlord's Chat with its words ready, as on the computer; Skip leaves the screen as it was.
+      onEnd: (how, job) => job && tryJob(job),
     });
     showBanner();
   }

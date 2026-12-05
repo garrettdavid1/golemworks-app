@@ -767,22 +767,24 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .voice-names li { break-inside: avoid; padding: 3px 0; overflow-wrap: anywhere; }
 .voice-names li[aria-current] { color: var(--accent); font-weight: 700; }
 
-/* The overlay tour (public/tour.js): a ring around the anchor, the card in the other half of the screen. */
+/* The spotlight welcome (public/tour.js): everything dimmed but the lit control, a small bubble beside it. */
 .tour { position: fixed; inset: 0; z-index: 100; }
-.tour.veil { background: rgb(5 8 18 / 0.66); }
-.tour-card.center { top: 22%; bottom: auto; }
+.tour.veil { background: rgb(0 0 0 / 0.6); }
 /* Fleet's Start here row (README "Mobile welcome"): a line, never a pop-up. */
 .start-here { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .start-here p { margin: 0; }
 .start-here strong { color: var(--accent); }
-.tour-ring { position: fixed; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 100vmax rgb(5 8 18 / 0.66); pointer-events: none; }
-.tour-card { position: fixed; left: 12px; right: 12px; max-width: 420px; margin: 0 auto; bottom: max(90px, calc(env(safe-area-inset-bottom) + 90px - var(--frame-short, 0px))); display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; max-height: 60vh; overflow-y: auto; }
-.tour-card.above { top: calc(env(safe-area-inset-top) + var(--edge-blur) + 12px); bottom: auto; }
-.tour-card h2 { margin: 0; font-family: var(--display); font-size: 19px; }
-.tour-card p { margin: 0; line-height: 1.45; }
-.tour-count { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
-.tour-done, .tour-how { color: var(--accent); }
-.tour-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tour-ring { position: fixed; border: 2px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6); pointer-events: none; }
+.tour-bubble { position: fixed; width: min(320px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.35); max-height: calc(100vh - 24px); overflow-y: auto; }
+.tour-bubble.placing { visibility: hidden; }
+.tour-bubble p { margin: 0; line-height: 1.4; }
+.tour-count { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; }
+.tour-done { color: var(--accent); }
+.tour-jobs { display: flex; flex-direction: column; gap: 6px; }
+.tour-jobs button { width: 100%; text-align: left; justify-content: flex-start; }
+.tour-actions { display: flex; gap: 8px; align-items: center; }
+.things-list { display: flex; flex-direction: column; gap: 8px; }
+.things-list button { width: 100%; text-align: left; justify-content: flex-start; }
 .panel .note a { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
 /* Set up your computer (public/get-started.js): one step per screen, Back and Next at its foot. */
 .start { display: flex; flex-direction: column; gap: 12px; max-width: 560px; margin: 0 auto; }
