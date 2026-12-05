@@ -52,6 +52,36 @@ const Thread = (() => {
     return { body: { ...(option !== null ? { option } : {}), ...(ticked?.picks ? { picks: ticked.picks } : {}), ...(text ? { text } : {}) } };
   }
 
+  // Said once words typed against a closed question went to its golem as an ordinary message (golemd's asMessage, or Mobile's own fallback).
+  const CLOSED_AS_MESSAGE = "That question was already closed, so this went as a message";
+  // A pick that found its question closed or changed: nothing went, the words stay, and Send now sends them alone.
+  const CLOSED_PICK = "Not sent: that question closed or changed before your pick arrived. Your words are still in the box; Send them on their own and they still go.";
+
+  /** "Not sent." and the reason as one sentence-case line: "Not sent. That workshop is not updating; answer on the desktop." */
+  function notSent(reason) {
+    const text = String(reason ?? "").trim();
+    if (!text) return "Not sent.";
+    const line = text[0].toUpperCase() + text.slice(1);
+    return `Not sent. ${/[.!?]$/.test(line) ? line : `${line}.`}`;
+  }
+
+  /** A refusal that says the question is gone (golemd's "no longer open" or "closed meanwhile", the hub's "that ask is closed" or "already answered"), not any other failure. */
+  const closedRefusal = (error) => /\bno longer open\b|\bask is closed\b|\bclosed meanwhile\b|^already answered\b/i.test(String(error?.message ?? error ?? ""));
+
+  /** After a closed refusal: words alone go as a message ({ message: words }); a pick keeps the words and drops the pick ({ keep: words }). */
+  function afterClosed(body, { part = null } = {}) {
+    const words = String(body?.text ?? "").trim();
+    const picked = Number.isInteger(body?.option) || (Array.isArray(body?.picks) && body.picks.some((p) => Array.isArray(p) && p.length)) || Number.isInteger(part);
+    return words && !picked ? { message: words } : { keep: words };
+  }
+
+  /** What the chat row does with its words while a question leads it: answer it; send them as a message once it has left the feed (closed); refuse a pick made on a closed one; or hold them while it is there but cannot be answered here (a workshop not updating, an answer still going). */
+  function leadSend(ask, { answerable = false, draft = null } = {}) {
+    if (ask) return answerable ? "answer" : "settled";
+    const picked = Number.isInteger(draft?.option) || (Array.isArray(draft?.picks) && draft.picks.some((p) => Array.isArray(p) && p.length));
+    return picked ? "pick" : "message";
+  }
+
   /** Status history as one line, e.g. "Needs you since 7:03 AM · 24 changes in 7 days"; label(row) and time(iso) format it. */
   function summary(history, { label, time, count = null }) {
     const list = Array.isArray(history) ? history : [];
@@ -63,7 +93,7 @@ const Thread = (() => {
     return `${label(list[start])} since ${time(list[start].at)} · ${n} change${n === 1 ? "" : "s"} in 7 days`;
   }
 
-  return { split, pick, tick, menuAnswer, answerBody, summary, SHOWN };
+  return { split, pick, tick, menuAnswer, answerBody, summary, notSent, closedRefusal, afterClosed, leadSend, CLOSED_AS_MESSAGE, CLOSED_PICK, SHOWN };
 })();
 
 if (typeof module !== "undefined") module.exports = Thread;

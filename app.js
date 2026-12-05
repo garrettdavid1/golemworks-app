@@ -1237,13 +1237,25 @@
       drafts.delete(key);
       await keepSent(out.said, attached.get(files));
       clearAttached(files);
-      toast(out.saved ? `Saved; it goes to ${ask.golem} with the other answers (${out.left ?? "more"} to answer)` : sentNote(out, ask.golem));
+      toast(out.saved ? `Saved; it goes to ${ask.golem} with the other answers (${out.left ?? "more"} to answer)` : out.asMessage && !out.held && !out.unconfirmed ? Thread.CLOSED_AS_MESSAGE : sentNote(out, ask.golem));
       sent = true;
     } catch (error) {
       answeredAsks.delete(askKey);
       for (const a of feed?.asks || []) if (askKeyOf(a) === askKey) a.answeredAt = null;
       forgetUploads(files, error);
-      sendErrors.set(askKey, `Not sent. ${error.message}`);
+      // Closed before the answer came (an older golemd, or the hub saw it close): words alone still go, as a message.
+      const after = Thread.closedRefusal(error) ? Thread.afterClosed(body, { part: ask.part }) : null;
+      if (after?.message) {
+        sent = await sendClosedAsMessage(ask, after.message, files, askKey);
+        // Its card stays answered here, so a question an older golemd still lists no longer leads the chat or takes the next words.
+        if (sent) answeredAsks.set(askKey, new Date().toISOString());
+      } else if (after) {
+        drafts.set(key, { ...draft, option: null, picks: null });
+        // The card leaves with its question: the words go to the golem's own message box, unless it holds some already.
+        const row = `message:${ask.workshopId}/${ask.golemId}`;
+        if (after.keep && row !== files && !drafts.get(row)?.text?.trim()) drafts.set(row, { option: null, text: after.keep });
+        sendErrors.set(askKey, Thread.CLOSED_PICK);
+      } else sendErrors.set(askKey, Thread.notSent(error.message));
     }
     sending.delete(key);
     inFlight.delete(askKey);
@@ -1251,6 +1263,22 @@
     refreshQuiet().catch(() => {});
     if (sendErrors.has(askKey)) sayError(askKey, sendErrors.get(askKey));
     return sent;
+  }
+
+  /** Words for a question that closed, sent to its golem as an ordinary message and said so; a failure keeps them, saying why. True once sent. */
+  async function sendClosedAsMessage(ask, words, files, askKey) {
+    try {
+      const out = await postMessage({ workshopId: ask.workshopId, golemId: ask.golemId }, words, files);
+      await keepSent(out.said, attached.get(files));
+      clearAttached(files);
+      drafts.delete(askKey);
+      toast(out.held || out.unconfirmed ? sentNote(out, ask.golem) : Thread.CLOSED_AS_MESSAGE);
+      return true;
+    } catch (error) {
+      forgetUploads(files, error);
+      sendErrors.set(askKey, Thread.notSent(error.message));
+      return false;
+    }
   }
 
   /** What a send says: delivered, held while golems are paused, or sent with no word back from the workshop. */
@@ -1940,6 +1968,16 @@
   // An overlord seldom sets a status line, so its card shows its newest ask instead.
   const cardLine = (g) => g.status || (g.type === "overlord" ? asksOf(g).at(-1)?.question : null) || null;
 
+  /** Words to a golem as the operator's ordinary message, sealed when the workshop holds the key; key: whose attached files go with them; parent: sealed with the words, so golemd files them in that thread. */
+  function postMessage(g, text, key, { command = false, parent = null } = {}) {
+    return withFaceId(async () => {
+      const acts = await sealerFor(g.workshopId);
+      const ids = await uploadAttached(key, g.workshopId, acts);
+      const payload = acts ? sealedBody(acts, g.workshopId, "message", { golemId: g.golemId, text, ...(command ? { command: true } : {}), ...(parent ? { parent } : {}) }, key, ids) : { text, ...(ids.length ? { attachments: ids } : {}) };
+      return api("POST", `/api/golems/${encodeURIComponent(g.workshopId)}/${encodeURIComponent(g.golemId)}/message`, payload);
+    });
+  }
+
   /** The golem sheet's message box: words to this golem as the operator, typed in once its input line is free; quiet: under the Orchestrator chat, as its input box; parent: a Chat thread's row, replying in it. */
   function messageForm(g, said, { quiet = false, split = null, parent = null } = {}) {
     const key = `message:${g.workshopId}/${g.golemId}${parent ? `#${parent}` : ""}`;
@@ -1966,13 +2004,23 @@
         // A redraw while it transcribed leaves this box behind: the words went to the box's draft.
         if (!box.isConnected) box.value = drafts.get(key)?.text ?? box.value;
       }
-      if (answering) {
-        // Settled elsewhere since the sheet drew (the desktop, a snooze): not sent, and the words stay in the box.
-        const ask = chatQueue(g).find((a) => a.id === answering.id);
-        if (!ask || !canAnswer(ask)) {
-          sendErrors.set(key, "That need was settled elsewhere; your words are still in the box.");
-          return openGolem(g);
-        }
+      // The lead question closed since the sheet drew (answered on the desktop, withdrawn): the row's words go as an ordinary message.
+      const ask = answering ? chatQueue(g).find((a) => a.id === answering.id) : null;
+      const made = answering ? drafts.get(askKeyOf(answering)) || {} : null;
+      const how = answering ? Thread.leadSend(ask, { answerable: Boolean(ask) && canAnswer(ask), draft: made }) : null;
+      const closedLead = how === "message";
+      // A pick made on a closed one has nothing to land on: not sent, and the words stay in the box.
+      if (how === "pick") {
+        drafts.set(askKeyOf(answering), { ...made, option: null, picks: null });
+        sendErrors.set(key, Thread.CLOSED_PICK);
+        return openGolem(g);
+      }
+      // Still there but not answerable here (a workshop not updating, an answer still going): not sent, and the words stay in the box.
+      if (how === "settled") {
+        sendErrors.set(key, "That need was settled elsewhere; your words are still in the box.");
+        return openGolem(g);
+      }
+      if (how === "answer") {
         const askKey = askKeyOf(ask);
         drafts.set(askKey, { ...(drafts.get(askKey) || { option: null }), text: box.value });
         for (const control of form.querySelectorAll("button, textarea")) control.disabled = true;
@@ -1983,27 +2031,25 @@
         return;
       }
       // A question with options only: the row has nothing to send until it is answered or put off.
-      if (lead) return sayError(askKeyOf(lead), "Pick an option, or Not now.");
+      if (lead && !closedLead) return sayError(askKeyOf(lead), "Pick an option, or Not now.");
       const text = box.value.trim();
       if (!text && !attached.get(key)?.length) return sayError(key, "Write a message or attach a file first.");
       for (const control of form.querySelectorAll("button, textarea")) control.disabled = true;
       // Sending: the round Send spins until the message is in (its bubble's Queued, then Sent, takes over).
       form.querySelector(".chat-send")?.setAttribute("aria-busy", "true");
       try {
-        const out = await withFaceId(async () => {
-          const acts = await sealerFor(g.workshopId);
-          const ids = await uploadAttached(key, g.workshopId, acts);
-          // A command picked from the / list (or sent bare) is sealed as one, so golemd types it as is.
-          // parent: sealed with the words, so golemd files them in that thread.
-          const payload = acts ? sealedBody(acts, g.workshopId, "message", { golemId: g.golemId, text, ...(slash?.isCommand(text) ? { command: true } : {}), ...(parent ? { parent } : {}) }, key, ids) : { text, ...(ids.length ? { attachments: ids } : {}) };
-          return api("POST", `/api/golems/${encodeURIComponent(g.workshopId)}/${encodeURIComponent(g.golemId)}/message`, payload);
-        });
+        // A command picked from the / list (or sent bare) is sealed as one, so golemd types it as is.
+        const out = await postMessage(g, text, key, { command: !closedLead && Boolean(slash?.isCommand(text)), parent });
         await keepSent(out.said, attached.get(key));
         sentTo(g);
         clearAttached(key);
         drafts.delete(key);
         // In the chat the new bubble's own Queued, then Sent, is the note (2026-11-20); a paused fleet or an unconfirmed send still says so.
-        if (!quiet || out.held || out.unconfirmed) toast(sentNote(out, g.label || g.name));
+        if (closedLead) drafts.delete(askKeyOf(answering));
+        // Held or unconfirmed says so first; otherwise words for a closed question say where they went.
+        if (out.held || out.unconfirmed) toast(sentNote(out, g.label || g.name));
+        else if (closedLead) toast(Thread.CLOSED_AS_MESSAGE);
+        else if (!quiet) toast(sentNote(out, g.label || g.name));
         // Sent from the chat: down to the newest, where the new bubble lands, even from scrolled up (2026-11-21).
         // A thread's row stays open under its thread: emptied and ready, its new bubble drawn as the sheet draws again.
         if (parent) {
@@ -2020,7 +2066,7 @@
         return openGolem(g);
       } catch (error) {
         forgetUploads(key, error);
-        sayError(key, `Not sent. ${error.message}`);
+        sayError(key, Thread.notSent(error.message));
       }
       form.querySelector(".chat-send")?.removeAttribute("aria-busy");
       for (const control of form.querySelectorAll("button, textarea")) control.disabled = false;
