@@ -1,5 +1,5 @@
 "use strict";
-// What a golem's sheet puts in front of David: his own messages and answers; overlord-to-overlord traffic and status flips fold away.
+// What a golem's sheet puts in front of the operator: their own messages and answers; overlord-to-overlord traffic and status flips fold away.
 
 const Thread = (() => {
   const SHOWN = 5;

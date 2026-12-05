@@ -10,7 +10,7 @@ const ClaudeAccount = (() => {
   function name(value) {
     if (typeof value !== "string") return null;
     const flat = value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
-    // Never an email: golemd sends the name David gave, and Mobile shows nothing shaped like an address.
+    // Never an email: golemd sends the name the operator gave, and Mobile shows nothing shaped like an address.
     if (!flat || /\S@\S/.test(flat)) return null;
     return flat.length > MAX_NAME ? `${flat.slice(0, MAX_NAME - 1)}…` : flat;
   }

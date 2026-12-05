@@ -70,7 +70,7 @@
   let golemsStarted = false;
   let dragging = false; // an overlord being dragged to a new rank
   let subscribed = null; // this phone's push subscription: null not checked yet, then true or false
-  let doneOpen = false; // the Golems list's Done group, opened by David
+  let doneOpen = false; // the Golems list's Done group, opened by the operator
   const ROUTINES_OPEN_KEY = "gwh-routines-open"; // the Routine Golems group, "1" once opened on this phone
   let boardView = "active"; // which of the desktop Board's views Golems shows: active, standby or completed
   let focus = null; // { key, sheet } from a push's link: the golem card to bring into view, or its sheet to open
@@ -431,9 +431,9 @@
     if (/attachment is gone/.test(error.message)) for (const a of attached.get(key) || []) a.id = null;
   }
 
-  // ---------- attachments David sent, kept on this phone ----------
+  // ---------- attachments the operator sent, kept on this phone ----------
 
-  // The hub deletes a file once golemd has it, so the phone that sent it keeps the copy David can open again.
+  // The hub deletes a file once golemd has it, so the phone that sent it keeps the copy the operator can open again.
   const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
   let keptDb = null;
   const kept = new Map(); // "<said id>:<n>" -> { name, type, url } once read this session
@@ -1099,7 +1099,7 @@
   /** An ask's keys here: each of its questions' when the queue splits its menu, else its own. */
   const partKeys = (ask) => (Number.isInteger(ask.part) ? Array.from({ length: ask.parts }, (_, n) => `${ask.workshopId}:${ask.askId}~${n}`) : [askKeyOf(ask)]);
 
-  /** Not now: the Orchestrator hears David says wait (golemd types it a note and keeps the ask open), the block lifts, and the ask waits in the bar. */
+  /** Not now: the Orchestrator hears the operator says wait (golemd types it a note and keeps the ask open), the block lifts, and the ask waits in the bar. */
   async function notNow(ask, g) {
     const holdHere = () => {
       for (const key of partKeys(ask)) {
@@ -1260,7 +1260,7 @@
 
   const NO_REPLY_MS = 10 * 60 * 1000;
 
-  /** David's message with what came back under it; past ten minutes with nothing, "No reply yet" (it never notifies). */
+  /** The operator's message with what came back under it; past ten minutes with nothing, "No reply yet" (it never notifies). */
   function threadLines(t, who) {
     const replies = t.replies || [];
     const line = (speaker, at, text, cls, read = null) => h("li", { class: cls }, [h("span", { class: "speaker" }, speaker), h("div", { class: "words" }, linked(text)), h("time", { datetime: at }, clockTime(at)), read]);
@@ -1344,7 +1344,7 @@
       reading = null;
       redrawReading();
     };
-    // The iPhone can finish without an end event (David, 2026-11-30): three quiet looks end it, or the time the words left should take.
+    // The iPhone can finish without an end event (2026-11-30): three quiet looks end it, or the time the words left should take.
     const timeFor = (from) => 4000 + 100 * parts.slice(from).join(" ").length;
     let left = timeFor(0);
     let quiet = 0;
@@ -1477,7 +1477,7 @@
     if (filters.workspace && !workspaces.includes(filters.workspace)) filters.workspace = "";
     const bar = h("div", { class: "filters" }, [select("Workshop", "workshop", feed.workshops.map((w) => [w.id, w.name])), select("Workspace", "workspace", workspaces.map((s) => [s, s]))]);
     if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No computer yet"),"Install Golemworks on a computer and pair it, then its golems show here.", h("div", {}, h("button", { type: "button", class: "primary", "data-start-link": "", onclick: () => (location.hash = "#start") }, "Set up your computer"))]);
-    // The overlords lead, in rank order and whatever the filters, each with what it asks David and the controls on its card.
+    // The overlords lead, in rank order and whatever the filters, each with what it asks the operator and the controls on its card.
     const rows = overlordRows();
     const asking = needCount();
     const golems = golemsShown();
@@ -1491,7 +1491,7 @@
     }
     if (!rows.length) board.append(...noOverlord());
     board.append(...whatsNewCard(), ...usageBlock());
-    // A golem keeps its place: what it needs goes to its overlord, who answers or asks David. Its views are the desktop Board's.
+    // A golem keeps its place: what it needs goes to its overlord, who answers or asks the operator. Its views are the desktop Board's.
     const standby = golems.filter((g) => g.standby);
     const added = shopsShown().flatMap((w) => (w.standby || []).filter((e) => !filters.workspace || e.workspace === filters.workspace).map((e) => ({ ...e, workshop: w.name })));
     const completed = shopsShown().flatMap((w) => (w.completed || []).filter((c) => !filters.workspace || c.workspace === filters.workspace).map((c) => ({ ...c, workshop: w.name }))).sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
@@ -1622,7 +1622,7 @@
   const STANDBY_GROUPS = { parked: "Parked", paused: "Flow paused", waiting: "Waiting", added: "Added sessions" };
   const STANDBY_COUNTS = { parked: "parked", paused: "paused", waiting: "waiting", added: "added" };
 
-  /** Standby: what the desktop moved off the Board (parked, a paused flow, waiting on something not David) and sessions added by hand. */
+  /** Standby: what the desktop moved off the Board (parked, a paused flow, waiting on something not the operator) and sessions added by hand. */
   function standbyView(golems, added) {
     const groups = { parked: [], paused: [], waiting: [], added };
     for (const g of golems.sort(byRank)) groups[g.standby.kind]?.push(g);
@@ -1738,7 +1738,7 @@
     ]);
   }
 
-  /** Done golems, closed until David opens it; it stays as he left it across the 10-second refresh. */
+  /** Done golems, closed until the operator opens it; it stays as they left it across the 10-second refresh. */
   function doneGroup(done) {
     const group = h("details", { class: "done-group", open: doneOpen, ontoggle: () => (doneOpen = group.open) }, [
       h("summary", {}, `Done · ${done.length}`),
@@ -1854,11 +1854,11 @@
 
   function card(g, ghost = false) {
     const state = g.state;
-    // An overlord's need asks David; a golem's names the overlord it went to.
+    // An overlord's need asks the operator; a golem's names the overlord it went to.
     const need = Needs.line(feed, g.workshopId, { ...g, id: g.golemId });
     const node = h("button", {
       type: "button",
-      class: `card${g.type === "overlord" ? " overlord orchestrator" : ""}${need?.david ? " attention" : ""}`,
+      class: `card${g.type === "overlord" ? " overlord orchestrator" : ""}${need?.you ? " attention" : ""}`,
       "data-state": state,
       "data-pane": g.name,
       onclick: () => openGolem(g),
@@ -1866,7 +1866,7 @@
       h("div", { class: "card-top" }, [h("span", { class: "card-name" }, g.label || g.name), g.type === "overlord" && (g.label || g.name) !== "Overlord" ? h("span", { class: "tag" }, "Overlord") : null, pill(state, g)]),
       h("div", { class: "card-meta" }, golemMeta(g)),
       stepsOf(g),
-      waitLine(g) ? h("div", { class: "card-status" }, waitLine(g)) : need ? h("div", { class: need.david ? "card-attention" : "card-status" }, need.text) : cardLine(g) ? h("div", { class: "card-status" }, cardLine(g)) : null,
+      waitLine(g) ? h("div", { class: "card-status" }, waitLine(g)) : need ? h("div", { class: need.you ? "card-attention" : "card-status" }, need.text) : cardLine(g) ? h("div", { class: "card-status" }, cardLine(g)) : null,
     ]);
     return withGolem(node, g, ghost);
   }
@@ -1885,7 +1885,7 @@
   // An overlord seldom sets a status line, so its card shows its newest ask instead.
   const cardLine = (g) => g.status || (g.type === "overlord" ? asksOf(g).at(-1)?.question : null) || null;
 
-  /** The golem sheet's message box: words to this golem as David, typed in once its input line is free; quiet: under the Orchestrator chat, as its input box; parent: a Chat thread's row, replying in it. */
+  /** The golem sheet's message box: words to this golem as the operator, typed in once its input line is free; quiet: under the Orchestrator chat, as its input box; parent: a Chat thread's row, replying in it. */
   function messageForm(g, said, { quiet = false, split = null, parent = null } = {}) {
     const key = `message:${g.workshopId}/${g.golemId}${parent ? `#${parent}` : ""}`;
     // In the chat the Orchestrator's leading question blocks the conversation (G-110): the row answers it when it takes words (a dialog's reply cancels it and says why).
@@ -1928,9 +1928,9 @@
         await keepSent(out.said, attached.get(key));
         clearAttached(key);
         drafts.delete(key);
-        // In the chat the new bubble's own Queued, then Sent, is the note (David, 2026-11-20); a paused fleet or an unconfirmed send still says so.
+        // In the chat the new bubble's own Queued, then Sent, is the note (2026-11-20); a paused fleet or an unconfirmed send still says so.
         if (!quiet || out.held || out.unconfirmed) toast(sentNote(out, g.label || g.name));
-        // Sent from the chat: down to the newest, where the new bubble lands, even from scrolled up (David, 2026-11-21).
+        // Sent from the chat: down to the newest, where the new bubble lands, even from scrolled up (2026-11-21).
         // A thread's row stays open under its thread: emptied and ready, its new bubble drawn as the sheet draws again.
         if (parent) {
           box.value = "";
@@ -2036,7 +2036,7 @@
   };
   const quietKey = (g) => `${g.workshopId}/${g.golemId}`;
   const askKeyOf = (ask) => `${ask.workshopId}:${ask.id}`;
-  // A message sent from the open chat lands at the newest, even from scrolled up (David, 2026-11-21); an answer to the Orchestrator's question leaves it where it was (G-110).
+  // A message sent from the open chat lands at the newest, even from scrolled up (2026-11-21); an answer to the Orchestrator's question leaves it where it was (G-110).
   const chatToEnd = () => document.getElementById("sheet-quiet")?.chatKeeper?.pin();
   // The Orchestrator's question first (G-110), by ask key: put off here with Not now (until the feed says so too), reopened from the bar, answered here (until golemd closes it), and landed on when the app opened.
   const heldAsks = new Set();
@@ -2301,7 +2301,7 @@
     panel.quietAnnounced = heard || null;
     const top = panel.scrollTop;
     panel.querySelector(":scope > .chat-new")?.remove();
-    // Rebuilding every row reset the place and loaded each photo again, which pushed the view up (David, 2026-11-21): unchanged rows stay.
+    // Rebuilding every row reset the place and loaded each photo again, which pushed the view up (2026-11-21): unchanged rows stay.
     const old = [...panel.children];
     const kept = QuietChat.sameStart(old.map((node) => node.dataset.row), rows.map((r) => r.key));
     for (const node of old.slice(kept)) node.remove();
@@ -2385,7 +2385,7 @@
       open.panel.dataset.drawn = drawn;
       const name = g.label || g.name;
       const voiceFrom = view.voice && typeof VoicePlay !== "undefined" ? g.workshopId : null;
-      // The first message at the top, full width and named, then a line with the reply count, then the replies (David, 2026-12-01: it should be obvious what the thread is about).
+      // The first message at the top, full width and named, then a line with the reply count, then the replies (2026-12-01: it should be obvious what the thread is about).
       const head = thread.first ? QuietChat.conversation([thread.first], [], { dayOf: dayHeading, sent }).filter((item) => !item.day) : [];
       const items = QuietChat.conversation(thread.entries.slice(thread.first ? 1 : 0), thread.waiting, { dayOf: dayHeading, sent, extra });
       const bubble = (item) => bubbleNode(item, name, new Set(), voiceFrom, null, acker(g), unreadable ? (seq, button) => markUnread(g, seq, button) : null);
@@ -2711,7 +2711,7 @@
     scrollMark = setTimeout(() => markChatSeen(panel), 150);
   };
 
-  /** A chat opened again (the sheet, the app, back from the background; David, 2026-11-21): left at the end, the first reply he has not seen goes to the top so a long one reads from its start (the end when the rest fits or none came); left scrolled up, his place, with the pill when something came. */
+  /** A chat opened again (the sheet, the app, back from the background; 2026-11-21): left at the end, the first reply not yet seen goes to the top so a long one reads from its start (the end when the rest fits or none came); left scrolled up, its place, with the pill when something came. */
   function placeOpened(panel, keep) {
     // Behind the Orchestrator's question nothing is read: placed once it clears (G-110).
     if (panel.inert) return;
@@ -2797,7 +2797,7 @@
     drawQuiet(panel, now, view, newSaid ? list : kept?.said || [], { fetched: newView });
   }
 
-  /** David's last five messages and answers (and the one a push points at); overlord-to-overlord ones fold into "Between overlords". */
+  /** The operator's last five messages and answers (and the one a push points at); overlord-to-overlord ones fold into "Between overlords". */
   /** Queued, or Not sent with its Retry and Dismiss, under a message or answer the hub holds; null otherwise. */
   function heldLine(s) {
     if (s.delivery !== "queued" && s.delivery !== "failed") return null;
@@ -2936,7 +2936,7 @@
     sheet.onclick = (e) => {
       if (e.target === sheet) closeSheet();
     };
-    // Scrolling the chat never moves the sheet (David, 2026-11-20): only its handle and header drag it.
+    // Scrolling the chat never moves the sheet (2026-11-20): only its handle and header drag it.
     if (typeof SheetDrag !== "undefined") SheetDrag.attach({ body, handles: [body.querySelector(".sheet-head")], onClose: closeSheet, reducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches, contentPull: !parts.chat });
     if (!thread) (body.querySelector(".ask-first") || body.querySelector(".sheet-close"))?.focus({ preventScroll: true });
     flashAbout(body, about);
@@ -4428,7 +4428,7 @@
   // ---------- tasks ----------
 
   let tasks = null; // { tasks, workshops: [{ id, name, online, workspaces }] }
-  // Today first, as Life Ops opened on the phone: what is due today, overdue, or urgent.
+  // Today first: what is due today, overdue, or urgent.
   const taskFilters = { workspace: "", status: "today" };
   const PRIORITY_TEXT = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
   const STATUS_TEXT = { todo: "To do", doing: "Doing", waiting: "Waiting", done: "Done", canceled: "Canceled" };

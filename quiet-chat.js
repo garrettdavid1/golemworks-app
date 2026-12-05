@@ -171,7 +171,7 @@
     return out;
   }
 
-  /** What a golem's sheet shows: the Orchestrator's chat ends at its message row (David, 2026-11-20), closed from an ✕ in its header; every other sheet keeps its steps, status history and bottom Close. */
+  /** What a golem's sheet shows: the Orchestrator's chat ends at its message row (2026-11-20), closed from an ✕ in its header; every other sheet keeps its steps, status history and bottom Close. */
   const sheetParts = (chat) => ({ chat: Boolean(chat), steps: !chat, history: !chat, closeButton: !chat });
 
   // A gap under the visual viewport smaller than this is rounding or a short Home Screen frame, not the keyboard.

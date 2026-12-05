@@ -20,7 +20,7 @@ const Needs = (() => {
       const own = (g) => asks.filter((a) => a.golemId === g.id);
       const loose = asks.filter((a) => !lords.some((g) => g.id === a.golemId));
       const paused = w.paused ? w : null;
-      // A failed automatic update needs David until he taps Got it or a later update works.
+      // A failed automatic update needs the operator until they tap Got it or a later update works.
       const updateFailed = w.update?.failed ? w : null;
       if (!lords.length) {
         if (paused || updateFailed || loose.length) rows.push({ workshop: w, golem: null, asks: loose, paused, updateFailed });
@@ -37,12 +37,12 @@ const Needs = (() => {
   /** The overlord a golem's needs go to: its workshop's. */
   const overlordName = (feed, workshopId) => feed?.workshops.find((w) => w.id === workshopId)?.overlord?.name || "its overlord";
 
-  /** A card's need line: an overlord's needs David ({ david: true }); a golem's waits on its overlord. Null when it needs nothing. */
+  /** A card's need line: an overlord's needs the operator ({ you: true }); a golem's waits on its overlord. Null when it needs nothing. */
   function line(feed, workshopId, golem) {
     const ask = (feed?.asks || []).find((a) => a.workshopId === workshopId && a.golemId === golem.id && open(a));
     const need = golem.needsYou || ask?.question;
     if (!need) return null;
-    return golem.type === "overlord" || (ask && queued(ask)) ? { david: true, text: `Needs you: ${need}` } : { david: false, text: `Waiting on ${overlordName(feed, workshopId)}: ${need}` };
+    return golem.type === "overlord" || (ask && queued(ask)) ? { you: true, text: `Needs you: ${need}` } : { you: false, text: `Waiting on ${overlordName(feed, workshopId)}: ${need}` };
   }
 
   return { overlordRows, count, line, overlordName, open, queued };

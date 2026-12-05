@@ -53,6 +53,7 @@
     box.setAttribute("aria-controls", list.id);
     box.setAttribute("aria-autocomplete", "list");
     let commands = null;
+    // biome-ignore lint/correctness/noUnusedVariables: read by the ||= below, so one load runs at a time
     let loading = null;
     let shown = [];
     let chosen = 0;

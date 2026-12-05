@@ -283,7 +283,7 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .thread.flash { border-radius: 10px; }
 @keyframes flash { 0%, 35% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .flash { animation-duration: 3s; animation-timing-function: steps(1, end); } }
-/* Attachments David sent, under his message: a tap opens the copy this phone kept. */
+/* Attachments the operator sent, under their message: a tap opens the copy this phone kept. */
 .attached.sent { margin: 4px 0 0; }
 .chip.sent-file { font: inherit; color: inherit; cursor: pointer; }
 .chip.sent-file:disabled { cursor: default; opacity: 0.7; }
@@ -386,7 +386,7 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 /* The workshop link's rules, under its switch. */
 .rules { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
-/* A message between overlords: set apart from David's own by an accent rule. */
+/* A message between overlords: set apart from the operator's own by an accent rule. */
 .link-thread { border-left: 3px solid var(--waiting); padding-left: 10px; }
 .link-thread .link-line .speaker { color: var(--waiting); }
 .link-thread .failed .words { color: var(--blocked); }
