@@ -10,6 +10,13 @@
       "show": "#fleet overlord"
     },
     {
+      "topic": "sign-up",
+      "title": "Buying and signing up",
+      "name": "Admin",
+      "line": "If you run the hub: every account on it, with Ban and the Ban log.",
+      "show": "#admin tab-admin"
+    },
+    {
       "topic": "first-run",
       "title": "First run",
       "name": "What's new",
