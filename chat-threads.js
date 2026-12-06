@@ -36,6 +36,13 @@
     return entry?.parent || seq;
   }
 
+  /** Where a push's message (seq=) shows: { thread: its thread's first message, or null in the main chat, seq }; null while the feed does not hold it yet. */
+  function landing(view, seq) {
+    const entry = Number.isInteger(seq) && seq > 0 ? (view?.entries || []).find((e) => e.seq === seq) : null;
+    if (!entry) return null;
+    return { thread: threaded(view) && Number.isInteger(entry.parent) && entry.parent > 0 ? entry.parent : null, seq };
+  }
+
   /** The reply row's words: "1 reply" or "4 replies". */
   const count = (n) => (n === 1 ? "1 reply" : `${n} replies`);
 
@@ -91,5 +98,5 @@
     };
   }
 
-  return { threaded, main, of, rootOf, count, newest, list, unread, arrange, viewPrefs, SEEN_AFTER_MS, ACK_WORDS };
+  return { threaded, main, of, rootOf, landing, count, newest, list, unread, arrange, viewPrefs, SEEN_AFTER_MS, ACK_WORDS };
 });

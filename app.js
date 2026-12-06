@@ -1883,7 +1883,7 @@
       return void load();
     }
     if (!g) return;
-    if (want.sheet) return openGolem(g, { ask: want.ask, said: want.said, reply: want.reply });
+    if (want.sheet) return openGolem(g, { ask: want.ask, said: want.said, reply: want.reply, seq: want.seq });
     const node = main.querySelector(`.card[data-pane="${CSS.escape(g.name)}"]`);
     if (!node) return;
     const group = node.closest("details");
@@ -2391,6 +2391,7 @@
   /** The feed as a conversation, then messages sent from here still queued, then a typing dots bubble while it works; kept at the bottom unless scrolled up (QuietChat.keeper). fetched: the feed was just loaded, so a chat opened again is placed now (placeOpened). */
   function drawQuiet(panel, g, view, said, { fetched = false } = {}) {
     quietShown = { key: quietKey(g), view, said };
+    landSoon();
     const keep = QuietChat.keeper(panel);
     // The open thread over the chat draws from the same feed, and the Threads button and list with it.
     drawReplies(g, view, said);
@@ -2495,6 +2496,7 @@
   function drawReplies(g, view, said) {
     const open = repliesOpen;
     if (!open || open.key !== quietKey(g) || !view) return;
+    landSoon();
     repliesForm(g, said);
     const { waiting, sent, stray } = QuietChat.pair(said, view.entries);
     const thread = ChatThreads.of(view, open.root, waiting);
@@ -2522,8 +2524,10 @@
       const divider = h("div", { class: "thread-divider", role: "separator" }, h("span", {}, n ? ChatThreads.count(n) : "No replies yet"));
       const rows = thread.first ? [...pinned, divider, ...items.map((item) => (item.day ? h("div", { class: "chat-day" }, h("span", {}, item.day)) : bubble(item)))] : [h("p", { class: "chat-empty" }, "That message is no longer in the chat.")];
       if (working) rows.push(h("div", { class: "bubble them first last typing", role: "status", "aria-label": `${name} is working` }, [h("span"), h("span"), h("span")]));
+      // A push's message landed here stays in view on a redraw until he scrolls back to the end.
+      const atEnd = open.panel.scrollHeight - open.panel.scrollTop - open.panel.clientHeight < QuietChat.NEAR_END;
       open.panel.replaceChildren(...rows);
-      open.panel.scrollTop = open.panel.scrollHeight;
+      if (!open.landed || atEnd) open.panel.scrollTop = open.panel.scrollHeight;
       player?.paint();
       const newest = items.filter((i) => i.side === "them").at(-1);
       const heard = newest ? `${newest.at}|${newest.text.length}` : null;
@@ -3071,6 +3075,51 @@
       about.replyOpened = true;
       openReplies(g, reply);
     }
+    // A push about one of its messages lands on it, once, in the chat or its thread; one not in the feed yet lands when a later fetch draws it.
+    const seq = Number(about.seq);
+    if (quiet && Number.isInteger(seq) && seq > 0 && !about.seqLanded) {
+      about.seqLanded = true;
+      pushLanding = { key: quietKey(g), g, seq, until: Date.now() + LANDING_MS };
+      landSoon();
+    }
+  }
+
+  // { key, g, seq, until }: a push's message waiting for its chat or thread to draw it (openGolem).
+  let pushLanding = null;
+  // His own move in the sheet (a tap, a scroll, a key) wins over a landing still waiting.
+  for (const type of ["pointerdown", "wheel", "keydown"]) sheet.addEventListener(type, () => (pushLanding = null), { capture: true, passive: true });
+  /** Lands a push's message once the drawing in progress is done, so a draw's own placing never moves the chat off it after. */
+  function landSoon() {
+    if (!pushLanding || pushLanding.queued) return;
+    pushLanding.queued = true;
+    queueMicrotask(() => {
+      if (pushLanding) pushLanding.queued = false;
+      landPush();
+    });
+  }
+
+  /** The push's message, scrolled to the middle and marked: in its thread (opened first) or the main chat. Waits while the feed lacks it, up to LANDING_MS; then the chat stays as it opened. */
+  function landPush() {
+    const want = pushLanding;
+    if (!want || sheet.hidden || quietShown?.key !== want.key) return;
+    if (Date.now() > want.until) {
+      pushLanding = null;
+      return;
+    }
+    const at = ChatThreads.landing(quietShown.view, want.seq);
+    if (!at) return;
+    pushLanding = null;
+    if (at.thread && !(repliesOpen?.key === want.key && repliesOpen.root === at.thread)) openReplies(want.g, at.thread);
+    if (at.thread && repliesOpen?.root !== at.thread) return;
+    const panel = at.thread ? repliesOpen.panel : document.getElementById("sheet-quiet");
+    // Not drawn there yet (the thread waits on its feed): tried again on the next draw.
+    if (!panel || !revealBubble(panel, want.seq)) {
+      pushLanding = want;
+      return;
+    }
+    if (at.thread) repliesOpen.landed = true;
+    // Landed behind an open question: placing the chat once it clears would move it off the message (G-110).
+    else if (panel.chatKeeper) panel.chatKeeper.opening = null;
   }
 
   /** A push's ask or message in the open sheet: scrolled to the middle, its border flashing a moment so the eye lands there. */
@@ -3196,6 +3245,7 @@
     closeReplies({ focus: false });
     player?.stop();
     savePlace(document.getElementById("sheet-quiet"));
+    pushLanding = null;
     sheetGolem = null;
     sheetFocus = null;
     const was = !sheet.hidden;
@@ -4851,8 +4901,8 @@
     // Marked on the entry itself the first time it shows, so a reload or a later return never changes what is behind it.
     if (settingsPage && !history.state) history.replaceState({ underList: fromList }, "");
     const params = new URLSearchParams(hash.slice(path.length).replace(/^[?&]/, ""));
-    // reply: a push about a reply in a Chat thread opens that thread over the chat.
-    if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply") };
+    // reply: a push about a reply in a Chat thread opens that thread over the chat; seq: the Overlord's message it is about, scrolled to and marked.
+    if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply"), seq: params.get("seq") };
     closeSheet();
     if (screen === "start") startStep = GetStarted.STEPS.some((s) => s.key === sub) ? sub : GetStarted.STEPS[0].key;
     else startHere = false;
