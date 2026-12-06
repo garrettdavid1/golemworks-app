@@ -3,6 +3,8 @@
 (function (root) {
   // screen: the step's screen; target: its data-tour anchor (null: the bubble alone over a dimmed screen); chat: on the Overlord's Chat, opened for real; needs: what the account must have (has(need) for each).
   const STEPS = [
+    // First, in the middle: what a golem is, before any control.
+    { key: "golems", screen: "#fleet", target: null, text: "Golems are AI agents that do work for you. The Overlord hands them the work." },
     { key: "fleet", screen: "#fleet", target: "tab-fleet", text: "Fleet shows every golem on your computers and what each one is doing." },
     { key: "overlord", screen: "#fleet", target: "overlord", needs: ["overlord"], text: "The Overlord runs the other golems. Tell it what you want done." },
     { key: "waiting", screen: "#waiting", target: "tab-waiting", text: "Waiting holds questions and approvals from golems, most urgent first." },
@@ -43,6 +45,16 @@
   let waited = 0;
   let timer = null;
   let from = "";
+  // Each show() takes a number: a later one, or the end, makes an earlier one's pointer stale.
+  let showing = 0;
+  // True while the pointer walks to the next step's screen: the bubble and ring hide and no step is timed out.
+  let moving = false;
+  let tapping = null;
+  let spot = null;
+  const MOVE_MS = 550;
+  const HOLD_MS = 650;
+  const WAIT_MS = 1500;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function seen() {
     try {
@@ -105,6 +117,10 @@
   /** Leaves the welcome where the page is; ended: Skip, Escape, Done or a job, which go back where it began (then ctx.onEnd may open Chat). */
   function stop({ ended = false, how = "skip", job = null } = {}) {
     if (!layer) return;
+    showing += 1;
+    moving = false;
+    tapping?.remove();
+    tapping = null;
     clearInterval(timer);
     window.removeEventListener("hashchange", onHash);
     document.removeEventListener("keydown", onKey);
@@ -128,8 +144,29 @@
     if (event.key === "Escape") stop({ ended: true });
   }
 
-  function show(next) {
+  async function show(next) {
     if (!next) return stop({ ended: true, how: "done" });
+    const mine = ++showing;
+    // Another screen, or Chat to open or shut: the pointer taps its way there first, never a jump.
+    const route = hops(next.screen, Boolean(next.chat));
+    if (route.length) {
+      moving = true;
+      // The hidden bubble takes no key while the dot moves.
+      bubble.inert = true;
+      layer.classList.add("moving");
+      // The first step's bubble is still empty: its dot starts in the middle of the screen, not at the bubble's corner.
+      const box = bubble.childElementCount ? bubble.getBoundingClientRect() : null;
+      for (const [i, hop] of route.entries()) {
+        await tap(hop.at, { from: i ? null : box, live: () => mine === showing && Boolean(layer) });
+        if (mine !== showing || !layer) return;
+        hop.act();
+        await wait(120);
+        if (mine !== showing || !layer) return;
+      }
+      moving = false;
+      bubble.inert = false;
+      layer.classList.remove("moving");
+    }
     step = next;
     waited = 0;
     const { h } = ctx;
@@ -153,7 +190,8 @@
     ring.hidden = true;
     bubble.classList.add("placing");
     if (location.hash !== step.screen) ctx.go(step.screen);
-    if (step.chat && !ctx.chatOpen?.()) ctx.openChat?.();
+    // A hop that opened Chat is still loading it: a second open would fetch and draw it twice.
+    if (step.chat && !route.some((hop) => hop.opens) && !ctx.chatOpen?.()) ctx.openChat?.();
     if (!step.chat && ctx.chatOpen?.()) ctx.closeChat?.();
     tick();
     (forward || jobs?.firstChild || skip).focus({ preventScroll: true });
@@ -172,7 +210,7 @@
 
   /** The ring follows the anchor through the app's redraws; a step whose anchor never shows is left out; no anchor: the bubble alone, mid-screen. */
   function tick() {
-    if (!layer) return;
+    if (!layer || moving) return;
     layer.classList.toggle("veil", !step.target);
     if (!step.target) {
       ring.hidden = true;
@@ -201,8 +239,126 @@
     bubble.classList.remove("placing");
   }
 
+  /** The taps from the screen now to screen ("#settings/<page>" goes through the Settings list) with the Overlord's Chat open or shut: each the control to point at and what it opens. */
+  function hops(screen, chat, now = { hash: location.hash || "#fleet", chat: Boolean(ctx.chatOpen?.()) }) {
+    const route = [];
+    const tab = (hash) => ({ at: `[data-tour="tab-${hash === "#settings" ? "settings" : hash.slice(1)}"]`, act: () => ctx.go(hash) });
+    if (now.chat && !chat) route.push({ at: "#sheet .sheet-x", act: () => ctx.closeChat?.() });
+    if (screen && now.hash !== screen) {
+      const page = /^#settings\/([a-z]+)$/.exec(screen)?.[1];
+      if (!page) route.push(tab(screen));
+      else {
+        if (now.hash !== "#settings") route.push(tab("#settings"));
+        route.push({ at: `[data-tour="settings-${page}"]`, act: () => ctx.go(screen) });
+      }
+    }
+    if (chat && !now.chat) route.push({ at: '[data-tour="start-here-chat"], [data-tour="overlord"]', act: () => ctx.openChat?.(), opens: true });
+    return route;
+  }
+
+  /** The pointer: a dot marked Tap glides (from the bubble, else mid-screen) to the first control selector finds, ripples and holds; it never taps it, the caller moves. Resolves false when none shows within 1.5 s. */
+  async function tap(selector, { from = null, live = () => true } = {}) {
+    const { h } = ctx;
+    let node = null;
+    for (let left = WAIT_MS; live() && !(node = document.querySelector(selector))?.getClientRects().length && left > 0; left -= 100) await wait(100);
+    if (!live() || !node?.getClientRects().length) return false;
+    node.scrollIntoView?.({ block: "nearest" });
+    const box = node.getBoundingClientRect();
+    const to = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const start = from?.width ? { x: from.left + from.width / 2, y: from.top + from.height / 2 } : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const cutout = h("div", { class: "tour-ring" });
+    Object.assign(cutout.style, { left: `${box.left - 4}px`, top: `${box.top - 4}px`, width: `${box.width + 8}px`, height: `${box.height + 8}px` });
+    const ripple = h("div", { class: "tour-ripple" });
+    const dot = h("div", { class: "tour-pointer" }, [h("span", { class: "tour-pointer-label" }, "Tap")]);
+    const layerNode = h("div", { class: "tour-tap", "aria-hidden": "true" }, [cutout, ripple, dot]);
+    tapping?.remove();
+    tapping = layerNode;
+    const glide = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // The translate property, not transform: the press's scale would shrink a transform's offset and stop the dot short of the control.
+    dot.style.translate = `${(glide ? start : to).x}px ${(glide ? start : to).y}px`;
+    Object.assign(ripple.style, { left: `${to.x}px`, top: `${to.y}px` });
+    document.body.append(layerNode);
+    if (glide) {
+      dot.getBoundingClientRect();
+      dot.style.transition = `translate ${MOVE_MS}ms cubic-bezier(0.3, 0.7, 0.4, 1)`;
+      dot.style.translate = `${to.x}px ${to.y}px`;
+      await wait(MOVE_MS);
+    }
+    if (tapping !== layerNode) return false;
+    // A busy phone can run the glide late: the dot lands on the control before it ripples.
+    Object.assign(dot.style, { transition: "none", translate: `${to.x}px ${to.y}px` });
+    layerNode.classList.add("tapped");
+    await wait(HOLD_MS);
+    if (tapping !== layerNode) return false;
+    layerNode.remove();
+    tapping = null;
+    return true;
+  }
+
+  /** Show me from the Feature guide, show "<screen> [anchor]": the pointer taps its way to the screen, then the anchor is ringed with caption until a tap anywhere or Escape. */
+  async function showMe(context, show, caption) {
+    if (layer) return false;
+    ctx = context;
+    spot?.close();
+    const [screen, anchor] = String(show || "").trim().split(/ +/);
+    if (!screen) return false;
+    const mine = ++showing;
+    // The app takes no tap while the pointer walks, and a moved page ends the walk: nothing pulls the person back.
+    const app = document.getElementById("app");
+    const moved = () => (showing += 1);
+    app.inert = true;
+    window.addEventListener("hashchange", moved);
+    try {
+      for (const hop of hops(screen, false)) {
+        await tap(hop.at, { live: () => mine === showing });
+        if (mine !== showing) return false;
+        hop.act();
+        await wait(120);
+        if (mine !== showing) return false;
+      }
+    } finally {
+      app.inert = false;
+      window.removeEventListener("hashchange", moved);
+    }
+    if (!anchor) return true;
+    let node = null;
+    for (let left = 3000; !(node = document.querySelector(`[data-tour="${anchor}"]`))?.getClientRects().length && left > 0; left -= 100) await wait(100);
+    if (!node?.getClientRects().length || mine !== showing || layer) return false;
+    node.scrollIntoView({ block: "nearest" });
+    const { h } = ctx;
+    const ringNode = h("div", { class: "tour-ring" });
+    const card = h("div", { class: "tour-bubble tour-caption", role: "status" }, [h("p", { class: "tour-caption-text" }, caption), h("p", { class: "tour-count" }, "Tap anywhere to close.")]);
+    const spotNode = h("div", { class: "tour show-me", id: "show-me" }, [ringNode, card]);
+    const placeRing = () => {
+      if (!node.isConnected || !node.getClientRects().length) return close();
+      const rect = node.getBoundingClientRect();
+      const box = { left: rect.left - 4, top: rect.top - 4, width: rect.width + 8, height: rect.height + 8 };
+      box.bottom = box.top + box.height;
+      Object.assign(ringNode.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+      const width = card.offsetWidth;
+      const height = card.offsetHeight;
+      const top = box.bottom + GAP + height <= window.innerHeight - EDGE ? box.bottom + GAP : Math.max(EDGE, box.top - GAP - height);
+      Object.assign(card.style, { left: `${Math.min(Math.max(box.left + box.width / 2 - width / 2, EDGE), window.innerWidth - width - EDGE)}px`, top: `${top}px` });
+    };
+    const onKey = (event) => event.key === "Escape" && close();
+    const follow = setInterval(placeRing, TICK_MS);
+    function close() {
+      if (spot?.node !== spotNode) return;
+      spot = null;
+      clearInterval(follow);
+      document.removeEventListener("keydown", onKey);
+      spotNode.remove();
+    }
+    spotNode.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    spot = { node: spotNode, close };
+    document.body.append(spotNode);
+    placeRing();
+    return true;
+  }
+
   const open = () => Boolean(layer);
-  const Tour = { STEPS, JOBS, FIRST_MESSAGE, stepsFor, start, stop, seen, remember, startHereUsed, useStartHere, open };
+  const Tour = { STEPS, JOBS, FIRST_MESSAGE, stepsFor, start, stop, seen, remember, startHereUsed, useStartHere, open, hops, tap, showMe };
   root.Tour = Tour;
   if (typeof module !== "undefined") module.exports = Tour;
 })(typeof window !== "undefined" ? window : globalThis);

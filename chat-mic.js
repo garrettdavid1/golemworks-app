@@ -17,6 +17,20 @@ const PhoneMic = (() => {
     return null;
   }
 
+  // Set once the phone's own recognizer has turned speech into words here: Safari can offer one a Home Screen app may not run.
+  const WORKED_KEY = "gw-device-speech-ok";
+
+  /** A mic the welcome may show (README "Mobile welcome"): the hub's Whisper, or the phone's own recognizer once it has worked on this phone. */
+  function usable(options = {}) {
+    try {
+      const source = sourceOf(options);
+      return source === "device" ? Boolean((options.win || globalThis).localStorage?.getItem?.(WORKED_KEY)) : Boolean(source);
+    } catch {
+      // Blocked storage: not known to work.
+      return false;
+    }
+  }
+
   /** 16-bit mono PCM samples (-1..1 floats) as a WAV file's bytes. */
   function encodeWav(samples, rate = RATE) {
     const out = new DataView(new ArrayBuffer(44 + samples.length * 2));
@@ -163,6 +177,11 @@ const PhoneMic = (() => {
       recognition.interimResults = false;
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal) mine.words.push(event.results[i][0].transcript);
+        if (mine.words.some((words) => words.trim())) {
+          try {
+            win.localStorage?.setItem?.(WORKED_KEY, "1");
+          } catch {}
+        }
       };
       recognition.onerror = (event) => {
         mine.error = event.error;
@@ -277,7 +296,7 @@ const PhoneMic = (() => {
     return svg;
   }
 
-  return { create, sourceOf, encodeWav, toWav, micError, MAX_MS, SETTLE_MS };
+  return { create, sourceOf, usable, encodeWav, toWav, micError, MAX_MS, SETTLE_MS, WORKED_KEY };
 })();
 
 if (typeof module !== "undefined") module.exports = PhoneMic;

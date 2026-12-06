@@ -3314,7 +3314,35 @@
   function tourRow() {
     return h("div", { class: "stack", "data-tour": "settings-welcome" }, [
       h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Welcome"), h("span", { class: "note" }, "A walkthrough of the real controls, one at a time.")]), h("button", { type: "button", class: "small", onclick: () => startTour() }, "Show the welcome")]),
+      h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Feature guide"), h("span", { class: "note" }, "Everything Mobile does, one line each, with Show me.")]), h("button", { type: "button", class: "small", "data-tour": "feature-guide", onclick: featureGuide }, "Feature guide")]),
       h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Things to try"), h("span", { class: "note" }, "Starter jobs for the Overlord, one tap each.")]), h("button", { type: "button", class: "small", onclick: thingsToTry }, "Things to try")]),
+    ]);
+  }
+
+  // Show me: closes the guide and walks there; a control this account lacks (no Overlord up yet) says so.
+  async function showFeature(feature) {
+    closeSheet();
+    const shown = await Tour.showMe(tourContext(), feature.show, `${feature.name}: ${feature.line}`);
+    if (shown === false) toast(`${feature.name} is not in Mobile for this account yet.`);
+  }
+
+  /** The Feature guide (README "Feature guide"): the golemworks user guide's phone features (public/features.js), by topic, each with Show me and Read more. */
+  function featureGuide() {
+    const groups = new Map();
+    for (const feature of typeof FEATURES === "undefined" ? [] : FEATURES.list) groups.set(feature.title, [...(groups.get(feature.title) || []), feature]);
+    const row = (feature) =>
+      h("div", { class: "feature-row" }, [
+        h("div", { class: "feature-text" }, [h("strong", {}, feature.name), h("span", {}, feature.line)]),
+        h("div", { class: "feature-actions" }, [
+          h("button", { type: "button", class: "small feature-show", onclick: () => showFeature(feature) }, "Show me"),
+          h("a", { href: `${FEATURES.guide}${feature.topic}.html`, target: "_blank", rel: "noopener" }, "Read more"),
+        ]),
+      ]);
+    showSheet([
+      h("h2", { id: "sheet-title" }, "Feature guide"),
+      h("p", { class: "note" }, "Everything Mobile does, one line each. Show me takes you there; Read more opens its page in the user guide."),
+      h("div", { class: "features-list" }, [...groups].map(([title, items]) => h("section", { class: "features-group" }, [h("h3", {}, title), ...items.map(row)]))),
+      h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")),
     ]);
   }
 
@@ -3331,14 +3359,19 @@
     if (!opened) toast("The Overlord is not up yet. Things to try works once it shows on Fleet.");
   }
 
-  // first: it opened unasked on a new device, where nothing in What's new is new to its user.
-  function startTour({ first = false } = {}) {
-    if (first && feed?.whatsNew?.length) markSeen(feed.whatsNew);
+  /** What the welcome and Show me need from the app (public/tour.js start's context): screens, the Overlord's Chat, the account's features. */
+  function tourContext() {
     // The tour's screens replace the entry, so a Settings page's back arrow goes to the list.
     const go = (hash) => (history.replaceState({ underList: false }, "", hash), route());
     const paired = () => Boolean(feed?.workshops.length);
-    const needs = { workshop: paired, "no-workshop": () => !paired(), overlord: () => Boolean(overlordRows().some((row) => row.golem)), mic: () => typeof PhoneMic !== "undefined" && Boolean(PhoneMic.sourceOf({ me, desktop: DESKTOP })) };
-    Tour.start({
+    const needs = {
+      workshop: paired,
+      "no-workshop": () => !paired(),
+      overlord: () => Boolean(overlordRows().some((row) => row.golem)),
+      // The mic step only for a mic this phone can use: the hub's Whisper, or its own recognizer once it has worked here.
+      mic: () => typeof PhoneMic !== "undefined" && PhoneMic.usable({ me, desktop: DESKTOP }),
+    };
+    return {
       h,
       go,
       done: (key) => key === "notify" && typeof Notification !== "undefined" && Notification.permission === "granted" && subscribed === true,
@@ -3350,7 +3383,13 @@
       onClose: showBanner,
       // A picked job lands in the Overlord's Chat with its words ready, as on the computer; Skip leaves the screen as it was.
       onEnd: (how, job) => job && tryJob(job),
-    });
+    };
+  }
+
+  // first: it opened unasked on a new device, where nothing in What's new is new to its user.
+  function startTour({ first = false } = {}) {
+    if (first && feed?.whatsNew?.length) markSeen(feed.whatsNew);
+    Tour.start(tourContext());
     showBanner();
   }
 

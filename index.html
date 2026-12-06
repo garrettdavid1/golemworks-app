@@ -13,12 +13,12 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Golemworks" />
-  <meta name="golemworks-build" content="9a75a2192474d9d2d32b541ed96f085ed049f4ee" />
+  <meta name="golemworks-build" content="267e4aa2c822ad2fe2e5d31bfb234b099c1abd2d" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
   <link rel="stylesheet" href="/vendor/golemworks/golem-art/golem-art.css" integrity="sha384-64Uh0UYnV8BpfgNXRTqHGofxVbGXR6Po5KrENeiGNqVrVoTd5r1S1PWIbYRO70lF" />
-  <link rel="stylesheet" href="/style.css" integrity="sha384-fxC7cKO+vMWhpt1kfJaO6ZnF0qF1ookuU1KgOYUrNCIe8rMpnMPPAhx//N19UfZH" />
+  <link rel="stylesheet" href="/style.css" integrity="sha384-hzHcJaxALHAyWNban4CO522Gqq5JXbIhaIXRzShdtpp5FVpC+PAfqlAksurltVlU" />
   <link rel="stylesheet" href="/vendor/golemworks/golems.css" integrity="sha384-oTP6Q4etdxyW/XV95UfUOij+XowAAYjmKkxG4ZoEIa5gSXV3HFqkIV10YNYvWvFd" />
   <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-qT/BbQqF0Zd9hgDpdS7k41AjaX690Djb0LI5L0cqjh/oVvsmMj9cjlh0g40VoUES" />
   <script src="/theme.js" integrity="sha384-pJVKV8WIdeu+3SbskQZoixL1TeoRRHw0cNdzFIUjge2vN0R20EVqVw3Ds7cDnpVL"></script>
@@ -37,8 +37,8 @@
       <a href="#fleet" data-screen="fleet" data-tour="tab-fleet"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5.2 12 3l4.5 2.2 1.3 4.6-1.9 4.3H8.1L6.2 9.8z" /><path d="M9.6 9.1h1.3M13.1 9.1h1.3" /><path d="M5.5 20.5 8 17h8l2.5 3.5" /></svg><span>Fleet</span><span id="fleet-badge" class="badge" hidden></span></a>
       <a href="#waiting" data-screen="waiting" data-tour="tab-waiting"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z" /><path d="M12 7.5V12l3 2" /></svg><span>Waiting</span></a>
       <a href="#tasks" data-screen="tasks" data-tour="tab-tasks"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5h15v15h-15z" /><path d="M8 12.2l2.6 2.6L16 9.4" /></svg><span>Tasks</span></a>
-      <a href="#artifacts" data-screen="artifacts"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H7z" /><path d="M14 3.5v4h4" /><path d="M9.5 12h6M9.5 15.5h6" /></svg><span>Artifacts</span></a>
-      <a href="#settings" data-screen="overlords"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.8 10.6 3.3h2.8l.3 2.5 1.5.7 2-1.6 1.9 1.9-1.6 2 .7 1.5 2.5.3v2.8l-2.5.3-.7 1.5 1.6 2-1.9 1.9-2-1.6-1.5.7-.3 2.5h-2.8l-.3-2.5-1.5-.7-2 1.6-1.9-1.9 1.6-2-.7-1.5-2.5-.3v-2.8l2.5-.3.7-1.5-1.6-2 1.9-1.9 2 1.6z" /><path d="M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" /></svg><span>Settings</span></a>
+      <a href="#artifacts" data-screen="artifacts" data-tour="tab-artifacts"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20.5H7z" /><path d="M14 3.5v4h4" /><path d="M9.5 12h6M9.5 15.5h6" /></svg><span>Artifacts</span></a>
+      <a href="#settings" data-screen="overlords" data-tour="tab-settings"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.8 10.6 3.3h2.8l.3 2.5 1.5.7 2-1.6 1.9 1.9-1.6 2 .7 1.5 2.5.3v2.8l-2.5.3-.7 1.5 1.6 2-1.9 1.9-2-1.6-1.5.7-.3 2.5h-2.8l-.3-2.5-1.5-.7-2 1.6-1.9-1.9 1.6-2-.7-1.5-2.5-.3v-2.8l2.5-.3.7-1.5-1.6-2 1.9-1.9 2 1.6z" /><path d="M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" /></svg><span>Settings</span></a>
     </nav>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
@@ -62,7 +62,7 @@
   <script src="/slash-commands.js" integrity="sha384-qtKTjiOdkcaV1jSJ2xPDgaktF2k9znSj4XL7u8yn47SBjI6sR4jSO4s+/mjk9Var"></script>
   <script src="/chat-threads.js" integrity="sha384-cnKzVNdoMtZRBwOp/sxctUdC0nVKsOW2Xon/OP2wB2WSBnCoZ3yr7iY0h8r7eo5c"></script>
   <script src="/chat-search.js" integrity="sha384-tWiAVdIRfANfnF6MDQhiq7H2nAK8Gmn+ynDkY//VHIrwfNWE6KzXvXZUVfVobdqI"></script>
-  <script src="/chat-mic.js" integrity="sha384-JTIlJomgudozvwzVJt5s8q2sfd6cBtmlifbHzpNjcdQy9+2LzlnggpjkXptPISpk"></script>
+  <script src="/chat-mic.js" integrity="sha384-in1N78q4BHOY14HIF2l4mVyvOnF3GfoNqWh+z81LmFZpqxO7jK7TLl0cKvFbuA9Q"></script>
   <script src="/vendor/e2e/libsodium.js" integrity="sha384-3KUAqev6nUaNHDSTa/UjyEycVN8iMfq/UtzKf3ZDTuGSb+P3y9kMu/WCVqnLAxUB"></script>
   <script src="/vendor/e2e/libsodium-wrappers.js" integrity="sha384-uj62oy76l27Bkf3eEP5knMYc094z6HzwAR7Rn8ZZcBBsg5nMibZXSvjRqgZMFg/L"></script>
   <script src="/vendor/e2e/e2e.js" integrity="sha384-TX/FDvPEGo5M++G8cikx8k0GA7nS8FQUewzBA22pNVAZwHWyuPpPcYNF1svLlcJh"></script>
@@ -78,9 +78,10 @@
   <script src="/artifact-list.js" integrity="sha384-uMDjhteOOmcg9/9ceNjdF3Rl1lrr9gJb6G0WNiKMjE7Y35djtFx4YLOss2qam7tI"></script>
   <script src="/vendor/markdown-it.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
   <script src="/vendor/purify.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx"></script>
-  <script src="/tour.js" integrity="sha384-zli/13VeFNFmlafDRgp7qIQzPTUHOb17b5OHR3gT1t9RxYVL3ktuEqvOISKw2E3E"></script>
+  <script src="/tour.js" integrity="sha384-i7FxaC31va+WuPzr53Ez58A+9SsxbSko/ePQuGYLdU31Qpwciy4JnzlvbJs6nV2p"></script>
+  <script src="/features.js" integrity="sha384-Q+A1hHiYBgPbUf2+CjV0Z7cVTs8lOHGGgosmjl1JjcgvVAAj9B88uaVvWwcbtVvj"></script>
   <script src="/get-started.js" integrity="sha384-Biw1mwZMxB5wdmveYSCYTuDQSYI4tGZfeBy9J6mOZwoKPcdNlUgIv1OvhHSFe7Vd"></script>
   <script src="/app-build.js" integrity="sha384-eel+LpOmiFYY7kS8pdNhuLeQESbuBrPzkjmbsdRLAC7GnEzAAoWqgWYcfyECnVEC"></script>
-  <script src="/app.js" integrity="sha384-9xqtUYUPevbApGXsQq10XyIdBHnVh7QwuQKEJqGhWsm2Zih7RGlgkrFieB/BZbVQ"></script>
+  <script src="/app.js" integrity="sha384-aCKRJEg+xhvdeHbW4ZtdBMxTCVo2W7Bz2SOeXbiBJ352u66+HciG5Fz/uFQyeKKJ"></script>
 </body>
 </html>
