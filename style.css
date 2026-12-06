@@ -435,6 +435,12 @@ main:has(> .signin) { display: flex; flex-direction: column; }
 .signin p { margin: 0; max-width: 300px; color: var(--muted); line-height: 1.4; }
 .signin button { min-width: 240px; }
 .signin .new-here a { color: var(--accent); text-underline-offset: 2px; }
+/* a banned account's sign-in: why, the terms, and its appeal */
+.suspended-signin a { color: var(--accent); text-underline-offset: 2px; }
+.suspended-signin .field { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.suspended-signin textarea { width: 100%; box-sizing: border-box; min-height: 110px; resize: vertical; padding: 10px 12px; font-size: 16px; line-height: 1.35; color: var(--text); background: var(--panel-raised); border: 1px solid var(--border); border-radius: 10px; }
+.suspended-signin p.note { color: var(--muted); }
+.appeal-message { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* attachments: Attach, then each picked file as a removable chip */
 .attach-bar { display: flex; flex-direction: column; gap: 6px; }
