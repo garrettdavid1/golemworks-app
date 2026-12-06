@@ -2025,8 +2025,12 @@
         for (const control of form.querySelectorAll("button, textarea")) control.disabled = true;
         form.querySelector(".chat-send")?.setAttribute("aria-busy", "true");
         // The row's files go with the answer and stay under the row's key until it is sent; the chat stays where it was placed (G-108).
-        if (await sendAnswer(ask, askKey, { files: key })) drafts.delete(key);
-        if (sheetGolem === g) openGolem(g);
+        // The words leave the row as it sends, so the redraws while it goes show it empty; one that did not go gets them back (Chat #3979).
+        const typed = drafts.get(key);
+        drafts.delete(key);
+        if (!(await sendAnswer(ask, askKey, { files: key })) && typed && !drafts.get(key)?.text?.trim()) drafts.set(key, typed);
+        // By key: the send redraws the sheet from the newer feed's copy of this golem, so sheetGolem is another object by now.
+        if (sheetGolem && quietKey(sheetGolem) === quietKey(g)) openGolem(allPanes(feed).find((p) => quietKey(p) === quietKey(g)) || g);
         return;
       }
       // A question with options only: the row has nothing to send until it is answered or put off.
