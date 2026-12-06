@@ -67,7 +67,8 @@
   /** An account's activity counts, as Accounts reads them. */
   function usageLine(row) {
     const signIns = row.signInsWeek || 0;
-    return `Active ${row.daysActive7 || 0} of the last 7 days, ${row.daysActive30 || 0} of 30 · ${signIns} sign-in${signIns === 1 ? "" : "s"} this week`;
+    const stt = row.sttToday ? ` · ${row.sttToday} recording${row.sttToday === 1 ? "" : "s"} today` : "";
+    return `Active ${row.daysActive7 || 0} of the last 7 days, ${row.daysActive30 || 0} of 30 · ${signIns} sign-in${signIns === 1 ? "" : "s"} this week${stt}`;
   }
 
   /** One link's state, as the operator reads it. */

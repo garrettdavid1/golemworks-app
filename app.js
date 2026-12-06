@@ -3357,7 +3357,8 @@
     if (part === "voice") return voices ? [h("div", { class: "panel stack" }, [voiceRow()])] : [];
     if (part === "device") return group(DESKTOP ? "Passkeys" : "This device", phonePanel());
     if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
-    if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
+    // The operator's Admin: every account, ban and unban, and the log of them (README "Banning an account").
+    if (part === "accounts") return operator ? group("Admin", accountsPanel()) : [];
     // Send a request (public/requests.js): every account but the operator's, once the hub is set up for them.
     if (part === "requests") return me?.requests && !me.operator && requestForm ? [h("h2", { class: "group", id: "requests" }, "Send a request"), requestForm.panel()] : [];
     const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
@@ -3728,12 +3729,26 @@
             a.name ? h("span", { class: "note" }, `Account ${r.account} · ${a.joined}${a.note ? ` · “${a.note}”` : ""}`) : h("span", { class: "note" }, a.unopened ? `${a.joined} · its name opens on a device with the account key` : a.joined),
             h("span", { class: "note" }, `${r.workshops} computer${r.workshops === 1 ? "" : "s"} (${r.online} online) · ${r.passkeys} passkey${r.passkeys === 1 ? "" : "s"} · ${r.phones} with notifications · ${mb(r.bytes)} · ${r.encryption === "required" ? "" : `older account: encryption ${r.encryption} · `}${r.lastSeenAt ? `active ${ago(r.lastSeenAt)}` : "not active yet"}`),
             r.daysActive30 === undefined ? null : h("span", { class: "note usage" }, Invites.usageLine(r)),
+            r.email ? h("span", { class: "note" }, r.email) : null,
+            r.banned ? h("span", { class: "note banned" }, `Banned ${ago(r.banned.at)}${r.banned.reason ? ` · “${r.banned.reason}”` : ""}`) : null,
           ]),
           a.nameable && operatorActs && !DESKTOP ? h("button", { type: "button", class: "small", onclick: () => labelSheet(a) }, "Name it") : null,
+          r.yours || DESKTOP ? null : r.banned ? h("button", { type: "button", class: "small", onclick: () => unbanAccount(a) }, "Unban") : h("button", { type: "button", class: "small danger", onclick: () => banSheet(a) }, "Ban"),
           r.yours || DESKTOP ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
         ]);
       })),
     ]);
+    if (operator.adminLog?.length) {
+      const titles = new Map(named.accounts.map((a) => [a.row.ref, a.title]));
+      const verb = { ban: "Banned", unban: "Unbanned", delete: "Deleted" };
+      panel.append(h("h3", { class: "subgroup" }, "Ban log"));
+      panel.append(h("ul", { class: "list", id: "admin-log" }, operator.adminLog.slice(0, 20).map((e) => h("li", {}, [
+        h("div", { class: "grow" }, [
+          h("span", { class: "rank-name" }, `${verb[e.action] || e.action} ${titles.get(e.ref) || "a deleted account"}`),
+          h("span", { class: "note" }, `${ago(e.at)}${e.by ? ` · by ${e.by}` : ""}${e.reason ? ` · “${e.reason}”` : ""}`),
+        ]),
+      ]))));
+    }
     if (signupLink && Date.parse(signupLink.expiresAt) > Date.now()) {
       panel.append(linkRow(signupLink, `Sign-up link${signupLink.name ? ` for ${signupLink.name}` : ""}${signupLink.copied ? ", copied" : ""}: one new account, one use, until ${new Date(signupLink.expiresAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`, "Sign-up link copied."));
     }
@@ -3748,7 +3763,7 @@
       ]))));
     }
     // Read only on a computer: a golem could read a link made there, so making, naming and deleting stay in Mobile.
-    panel.append(DESKTOP ? h("p", { class: "note", id: "accounts-read-only" }, "Make, name and revoke sign-up links in Mobile.") : h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
+    panel.append(DESKTOP ? h("p", { class: "note", id: "accounts-read-only" }, "Make, name and revoke sign-up links, and ban or delete accounts, in Mobile.") : h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
     return panel;
   }
 
@@ -3814,6 +3829,50 @@
   function offsiteLine(o) {
     if (o.failed) return `Off-site copy failed, trying again within the hour.${o.lastAt ? ` Last good copy ${ago(o.lastAt)}.` : ""}`;
     return o.lastAt ? `Off-site copy ${ago(o.lastAt)}.` : "No off-site copy yet.";
+  }
+
+  /** Ban asks here, in the page, then takes Face ID: the account is signed out everywhere and refused until unbanned. */
+  function banSheet(a) {
+    const reason = h("input", { type: "text", maxlength: "200", placeholder: "Reason (optional)", "aria-label": "Reason", autocomplete: "off", enterkeyhint: "done" });
+    const error = h("p", { class: "error", role: "status" });
+    const confirmBan = h("button", { type: "button", class: "primary danger-fill", id: "ban-confirm", onclick: () => submit() }, "Ban");
+    const submit = async () => {
+      // One ban at a time: a second tap would start a second Face ID.
+      confirmBan.disabled = true;
+      try {
+        await withFaceId(() => api("POST", `/api/operator/accounts/${encodeURIComponent(a.row.ref)}/ban`, { reason: reason.value }));
+      } catch (e) {
+        error.textContent = e.message;
+        confirmBan.disabled = false;
+        return;
+      }
+      closeSheet();
+      toast(`${a.title} is banned.`);
+      await refreshLists();
+      render();
+    };
+    showSheet([
+      h("h2", { id: "sheet-title" }, `Ban ${a.title}?`),
+      h("p", { class: "note" }, "They're signed out on every device at once. Their computers disconnect, and the hub refuses their sign-in, pairing, notifications and speech to text with \"this account is suspended\". Nothing they hold is deleted, and Unban gives it all back."),
+      h("label", { class: "field" }, [h("span", {}, "Reason"), reason]),
+      h("p", { class: "note" }, "Only you see the reason, in the Ban log in Mobile."),
+      error,
+      h("div", { class: "row" }, [
+        h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"),
+        confirmBan,
+      ]),
+    ]);
+  }
+
+  async function unbanAccount(a) {
+    try {
+      await withFaceId(() => api("POST", `/api/operator/accounts/${encodeURIComponent(a.row.ref)}/unban`));
+      toast(`${a.title} is unbanned. They can sign in again, and their computers reconnect.`);
+    } catch (error) {
+      toast(error.message, true);
+    }
+    await refreshLists();
+    render();
   }
 
   async function deleteAccount(r) {
@@ -4380,7 +4439,18 @@
       DESKTOP && !grant ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
       DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
       h("p", { class: "error", role: "status" }),
+      siteHomeLink(grant) ? h("p", { class: "note new-here" }, ["New here? ", h("a", { href: "/" }, "See what Golemworks does")]) : null,
     ]));
+  }
+
+  /** On the public site (the app at /app.html), a visitor who followed Sign in can get back to the front page; not on the desktop, an invite, the Home Screen app, or a browser that signed in before (site/gate.js sends it straight back). */
+  function siteHomeLink(grant) {
+    const standalone = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+    let signedInBefore = true;
+    try {
+      signedInBefore = Boolean(localStorage.getItem("golemworks-signed-in"));
+    } catch {}
+    return !DESKTOP && !grant && !standalone && !signedInBefore && location.pathname.endsWith("/app.html");
   }
 
   /** The desktop's first passkey: made here, then waiting until the phone approves it (Face ID) against the code shown here. No invite link crosses this computer. */

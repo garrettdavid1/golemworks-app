@@ -434,6 +434,7 @@ main:has(> .signin) { display: flex; flex-direction: column; }
 .signin h2 { margin: 0; font-family: var(--display); font-size: 26px; }
 .signin p { margin: 0; max-width: 300px; color: var(--muted); line-height: 1.4; }
 .signin button { min-width: 240px; }
+.signin .new-here a { color: var(--accent); text-underline-offset: 2px; }
 
 /* attachments: Attach, then each picked file as a removable chip */
 .attach-bar { display: flex; flex-direction: column; gap: 6px; }
@@ -840,3 +841,9 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .request-form .segmented button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); font-weight: 700; }
 .request-form textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; padding: 10px 12px; font-size: 16px; line-height: 1.35; color: var(--text); background: var(--panel-raised); border: 1px solid var(--border); border-radius: 10px; }
 .request-form .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+
+/* Admin: a banned account says so in the warning color. */
+.note.banned { color: var(--blocked); }
+/* Admin: an account's Name it, Ban and Delete go on their own line, so its counts keep the row's width on a phone. */
+.list li[data-account] { flex-wrap: wrap; }
+.list li[data-account] > .grow { flex: 1 1 100%; }
