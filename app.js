@@ -3730,7 +3730,7 @@
     const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
     const named = Invites.view(operator, operatorActs);
     const panel = h("div", { class: "panel stack" }, [
-      h("p", { class: "note" }, `${operator.accounts} of ${operator.maxAccounts} accounts. You see activity counts, never content: the hub cannot read what any account holds.`),
+      h("p", { class: "note" }, `${operator.accounts - (operator.bought || 0)} of ${operator.maxAccounts} accounts${operator.bought ? `, plus ${operator.bought} bought (not held to that limit)` : ""}. You see activity counts, never content: the hub cannot read what any account holds.`),
       operator.backups ? h("p", { class: "note", id: "backup-state" }, backupLine(operator.backups)) : null,
       operator.backups?.on && operator.backups.offsite ? h("p", { class: "note", id: "offsite-state" }, offsiteLine(operator.backups.offsite)) : null,
       h("ul", { class: "list" }, named.accounts.map((a) => {
