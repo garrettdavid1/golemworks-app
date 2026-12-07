@@ -3307,7 +3307,7 @@
   async function openChangelog() {
     let entries;
     try {
-      entries = (await api("GET", "/api/changelog")).entries || [];
+      entries = (await api("GET", `/api/changelog?surface=${DESKTOP ? "desktop" : "mobile"}`)).entries || [];
     } catch (error) {
       return toast(error.message, true);
     }
