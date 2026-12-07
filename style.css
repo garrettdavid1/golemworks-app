@@ -435,6 +435,10 @@ main:has(> .signin) { display: flex; flex-direction: column; }
 .signin p { margin: 0; max-width: 300px; color: var(--muted); line-height: 1.4; }
 .signin button { min-width: 240px; }
 .signin .new-here a { color: var(--accent); text-underline-offset: 2px; }
+/* An error on a sign-in screen keeps its error color over .signin p's muted one. */
+.signin p.error { color: var(--blocked); }
+.signin-problem { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 320px; padding: 10px 14px; border: 1px solid var(--blocked); border-radius: 12px; background: color-mix(in srgb, var(--blocked) 12%, transparent); }
+.signin-problem .error { font-size: 15px; font-weight: 600; }
 /* a banned account's sign-in: why, the terms, and its appeal */
 .suspended-signin a { color: var(--accent); text-underline-offset: 2px; }
 .suspended-signin .field { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 6px; text-align: left; }

@@ -4431,6 +4431,8 @@
   }
 
   async function registerPasskey(grant = null) {
+    const turn = passkeyTurnStart();
+    let made = false;
     try {
       // A signed-in phone adding a passkey confirms with Face ID first; an invite or the setup link needs no session.
       const ask = () => api("POST", "/api/auth/register/options", { ...grant, name: deviceName() });
@@ -4439,6 +4441,8 @@
       const verify = () => api("POST", "/api/auth/register/verify", { challengeId, response, name: deviceName(), ...grant, ...(DESKTOP ? { surface: "desktop" } : {}) });
       // A desktop's check is for this one registration, so it comes after the new passkey is made.
       await (!grant && me?.strict ? withFaceId(verify) : verify());
+      made = true;
+      passkeyTurnEnd(turn);
       if (grant) {
         // ?surface=desktop stays: a reload must still be the desktop's page.
         // A new account has no workshop yet: it lands on Set up your computer (README "Set up your computer").
@@ -4449,24 +4453,81 @@
       toast("Passkey added.");
       await refreshLists();
     } catch (error) {
-      const note = main.querySelector(".signin .error");
-      if (note) note.textContent = error.message;
-      else toast(error.message, true);
+      // On the sign-in card, its error box; elsewhere (Settings), a toast. Once the passkey is made, what fails is loading the account: its words as they are, and no passkey line for the desktop log.
+      if (made) signInProblem(error?.message || String(error));
+      else passkeyTurnEnd(turn, error, "add");
     }
     render();
   }
 
   async function signIn() {
-    const note = main.querySelector(".signin .error");
+    const turn = passkeyTurnStart();
     try {
       const { options, challengeId } = await api("POST", "/api/auth/login/options", DESKTOP ? { surface: "desktop", ...door } : undefined);
       const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: options });
       await api("POST", "/api/auth/login/verify", { challengeId, response, ...(DESKTOP ? { surface: "desktop" } : {}) });
+      passkeyTurnEnd(turn);
       start();
     } catch (error) {
       if (error.suspended) return suspendedView(error.suspended);
-      if (note) note.textContent = error.message;
+      passkeyTurnEnd(turn, error);
     }
+  }
+
+  // The sign-in card's passkey presses (Sign in with passkey, Add this computer): a newer press ends the one still waiting (SimpleWebAuthn runs one at a time), and only the newest one speaks.
+  let passkeyTurn = 0;
+  // The desktop app's sign-in gate can start its own Sign in with your browser for this page (golemworks src/ui/sign-in-gate.js adds ?browser=1).
+  const BROWSER_SIGN_IN = DESKTOP && new URLSearchParams(location.search).get("browser") === "1";
+
+  /** A press begins: its error from before goes, and the card says it waits for the passkey check. */
+  function passkeyTurnStart() {
+    passkeyTurn += 1;
+    signInProblem(null);
+    const waiting = main.querySelector(".signin .signin-waiting");
+    if (waiting) waiting.hidden = false;
+    return passkeyTurn;
+  }
+
+  /** A press ended: an older press another one replaced shows nothing; the newest shows why it failed, in plain words. */
+  function passkeyTurnEnd(turn, error = null, kind = "sign-in") {
+    // The desktop app keeps this line in its desktop.log (golemworks src/electron/hub-view.js): the error's name and words, nothing of the request.
+    if (error && DESKTOP) console.warn(`[golemworks sign-in] passkey ${kind} ${turn === passkeyTurn ? "failed" : "replaced by a newer press"}: ${error?.cause?.name || error?.name || "Error"}: ${String(error?.cause?.message || error?.message || "").slice(0, 200)}`);
+    if (turn !== passkeyTurn) return;
+    const waiting = main.querySelector(".signin .signin-waiting");
+    if (waiting) waiting.hidden = true;
+    if (error) signInProblem(passkeyWords(error, kind));
+  }
+
+  /** Why a passkey press (kind: sign-in, or add a passkey) failed, for a person: never the library's "ceremony was sent an abort signal". */
+  function passkeyWords(error, kind = "sign-in") {
+    const name = error?.cause?.name || error?.name || "";
+    if (error?.code === "ERROR_CEREMONY_ABORTED" || name === "AbortError") return `The ${CHECK} check was cancelled. Try again.`;
+    if (name === "NotAllowedError" && kind === "add") return `No passkey was made: ${CHECK} was cancelled, timed out, or isn't available here.`;
+    if (name === "NotAllowedError") return DESKTOP ? `No passkey was used: ${CHECK} was cancelled, timed out, or this computer has no passkey for Golemworks yet.` : "No passkey was used: the check was cancelled, timed out, or this device has no passkey for Golemworks.";
+    return error?.message || String(error);
+  }
+
+  /** The sign-in card's error, under its buttons: error colors, read out at once, and on the desktop app the way in that needs no passkey here. */
+  function signInProblem(text) {
+    const box = main.querySelector(".signin .signin-problem");
+    if (!box) return text && toast(text, true);
+    box.hidden = !text;
+    box.querySelector(".error").textContent = text || "";
+  }
+
+  /** Sign in with your browser, from this page: the app's gate sees #browser-sign-in-<n> and starts it; a passkey check still waiting here ends first. */
+  let browserAsks = 0;
+  function askBrowserSignIn() {
+    passkeyTurn += 1;
+    SimpleWebAuthnBrowser.WebAuthnAbortService?.cancelCeremony();
+    signInProblem(null);
+    const waiting = main.querySelector(".signin .signin-waiting");
+    if (waiting) waiting.hidden = true;
+    const before = `${location.pathname}${location.search}${location.hash}`;
+    browserAsks += 1;
+    // replace: no history entry; the address goes back at once, a door value with it, and the gate saw the in-page navigation.
+    location.replace(`#browser-sign-in-${browserAsks}`);
+    history.replaceState(null, "", before);
   }
 
   /** A passkey that signed in to a banned account: why, the terms, and an appeal to the Golemworks admins with the token that sign-in got (README "Appeals"). */
@@ -4525,8 +4586,9 @@
       handoff && !grant ? h("p", { class: "note", id: "handoff-waiting" }, "The Golemworks app on this computer is waiting: sign in here, then sign it in.") : null,
       button,
       DESKTOP && !grant ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
+      h("p", { class: "note signin-waiting", role: "status", hidden: true }, `Waiting for ${CHECK}…`),
+      signInProblemBox(),
       DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
-      h("p", { class: "error", role: "status" }),
       siteHomeLink(grant) ? h("p", { class: "note new-here" }, ["New here? ", h("a", { href: "/" }, "See what Golemworks does")]) : null,
     ]));
   }
@@ -4590,21 +4652,31 @@
 
   /** The desktop's first passkey: made here, then waiting until the phone approves it (Face ID) against the code shown here. No invite link crosses this computer. */
   async function addComputer() {
-    const note = main.querySelector(".signin .error");
+    const turn = passkeyTurnStart();
     try {
       const { options, challengeId } = await api("POST", "/api/auth/desktop/options", { ...door, name: deviceName() });
       const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: options });
       const { code, expiresAt } = await api("POST", "/api/auth/desktop/verify", { challengeId, response, name: deviceName(), ...door });
+      passkeyTurnEnd(turn);
       main.querySelector(".signin").replaceChildren(
         h("h2", {}, "Approve in Mobile"),
         h("div", { class: "code", "aria-label": `Code ${code.split("").join(" ")}` }, code),
         h("p", {}, `In Mobile: Settings > Account, approve the passkey with this code (until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}). Then sign in here.`),
         h("button", { type: "button", class: "primary", onclick: signIn }, "Sign in with passkey"),
-        h("p", { class: "error", role: "status" }),
+        h("p", { class: "note signin-waiting", role: "status", hidden: true }, `Waiting for ${CHECK}…`),
+        signInProblemBox(),
       );
     } catch (error) {
-      if (note) note.textContent = error.message;
+      passkeyTurnEnd(turn, error, "add");
     }
+  }
+
+  /** Where the sign-in card says a passkey press failed: right under its buttons, in error colors, announced; on the desktop app it offers Sign in with your browser. */
+  function signInProblemBox() {
+    return h("div", { class: "signin-problem", role: "alert", hidden: true }, [
+      h("p", { class: "error" }),
+      BROWSER_SIGN_IN ? h("button", { type: "button", class: "primary signin-problem-browser", onclick: askBrowserSignIn }, "Sign in with your browser") : null,
+    ]);
   }
 
   // ---------- start ----------
