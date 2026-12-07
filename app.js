@@ -22,6 +22,30 @@
     }
   }
   const door = DOOR ? { door: DOOR } : {};
+  // The desktop app signing in through this browser (README "Signing the app in from a browser"): #handoff=<challenge>&port=&state=&door= from its Sign in with your browser; kept for this tab, gone from the address.
+  let handoff = DESKTOP ? null : keptHandoff();
+  function keptHandoff() {
+    if (typeof Handoff === "undefined") return null;
+    // Only a well-formed ask is kept (public/handoff.js): its grant goes nowhere but this computer's own loopback address.
+    const given = Handoff.parse(location.hash);
+    const asked = /(^#|&)handoff=/.test(location.hash);
+    if (asked) history.replaceState(null, "", `${location.pathname}${location.search}`);
+    try {
+      // A new ask, even a malformed one, replaces the last; a kept one lasts as long as the app waits for it.
+      if (asked) sessionStorage.removeItem("gw-handoff");
+      if (given) sessionStorage.setItem("gw-handoff", JSON.stringify({ ...given, at: Date.now() }));
+      const kept = JSON.parse(sessionStorage.getItem("gw-handoff") || "null");
+      return kept && Date.now() - kept.at < Handoff.WAIT_MS ? kept : null;
+    } catch {
+      return given && { ...given, at: Date.now() };
+    }
+  }
+  function dropHandoff() {
+    handoff = null;
+    try {
+      sessionStorage.removeItem("gw-handoff");
+    } catch {}
+  }
   // The hub's API: on the app's own host, the build names it (scripts/app-manifest.js); served by the hub itself, this origin.
   const HUB = document.querySelector('meta[name="golemworks-hub"]')?.content || "";
   const CREDENTIALS = HUB ? "include" : "same-origin";
@@ -4498,11 +4522,59 @@
         ? grant ? `Set up this computer: ${CHECK} saves a passkey that signs you in from now on.` : `Your Golemworks account: the same settings as Mobile. Sign in with ${CHECK} on this computer, or with another device.`
         : grant ? "Set up this device: Face ID saves a passkey that signs you in from now on." : "Your workshops' overlords and golems, and what they need from you.")),
       grant?.signup ? h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES) : null,
+      handoff && !grant ? h("p", { class: "note", id: "handoff-waiting" }, "The Golemworks app on this computer is waiting: sign in here, then sign it in.") : null,
       button,
       DESKTOP && !grant ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
       DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
       h("p", { class: "error", role: "status" }),
       siteHomeLink(grant) ? h("p", { class: "note new-here" }, ["New here? ", h("a", { href: "/" }, "See what Golemworks does")]) : null,
+    ]));
+  }
+
+  /** The desktop app on this computer asked to sign in through this browser: one press, with its own passkey check, sends it a one-time grant on its loopback port, which only the app (holding the PKCE verifier) can spend. */
+  function handoffView() {
+    if (typeof Tour !== "undefined") Tour.stop();
+    tabs.hidden = true;
+    title.textContent = "Golemworks";
+    document.getElementById("back").hidden = true;
+    document.querySelector(".brand-mark").hidden = false;
+    const note = h("p", { class: "error", role: "status" });
+    // Signed in to another account than the computer's: sign out here and sign in to that one, keeping the ask.
+    const signOut = h("button", { type: "button", id: "handoff-sign-out", hidden: true, onclick: () => api("POST", "/api/auth/logout", {}).catch(() => {}).then(() => start()) }, "Sign out");
+    const ask = () => api("POST", "/api/auth/handoff/approve", { challenge: handoff.challenge, ...(handoff.door ? { door: handoff.door } : {}) });
+    const key = `handoff:${handoff.challenge}`;
+    const approve = async () => {
+      // The app stopped listening by now: a grant would go nowhere.
+      if (!(Date.now() - handoff.at < Handoff.WAIT_MS)) {
+        dropHandoff();
+        note.textContent = "This sign-in waited too long. Press Sign in with your browser in the app again.";
+        send.disabled = true;
+        return;
+      }
+      send.disabled = true;
+      note.textContent = "";
+      try {
+        // A computer's browser always needs a check for this ask: the passkey sheet opens inside the press, before any round trip (Safari opens one only from a tap).
+        const checked = me?.strict ? checkThenSend(ask, key).catch((error) => (error.faceId ? retryFaceId(ask, error, key) : Promise.reject(error))) : withFaceId(ask);
+        const { grant } = await checked;
+        const to = Handoff.loopback(handoff, grant);
+        dropHandoff();
+        location.replace(to);
+      } catch (error) {
+        note.textContent = error.message;
+        signOut.hidden = error.status !== 403;
+        send.disabled = false;
+      }
+    };
+    const send = h("button", { type: "button", class: "primary", id: "handoff-approve", onclick: approve }, "Sign in the app");
+    main.replaceChildren(h("div", { class: "signin handoff" }, [
+      h("img", { src: "/icons/icon-192.png", alt: "" }),
+      h("h2", {}, "Sign in the Golemworks app"),
+      h("p", {}, "The Golemworks app on this computer asked to sign in to your account. Continue only if you just pressed Sign in with your browser in the app."),
+      send,
+      h("button", { type: "button", id: "handoff-cancel", onclick: () => (dropHandoff(), start()) }, "Cancel"),
+      note,
+      signOut,
     ]));
   }
 
@@ -5074,6 +5146,7 @@
     if (!me?.signedIn || linkGrant()) return signInView();
     freshUntil = Date.parse(me.freshUntil || "") || 0; // signing in counts as the check
     prepareConfirm();
+    if (handoff) return handoffView();
     // The desktop's golem motion: one-off effects re-render the Fleet; nothing moves while the app is hidden.
     if (hasGolems() && !golemsStarted) {
       golemsStarted = true;
@@ -5136,13 +5209,18 @@
   }
 
   // Signed out, an invite or setup link arriving in the address offers its passkey at once.
-  window.addEventListener("hashchange", () => (me?.signedIn ? route() : linkGrant() && signInView()));
+  // An app's ask arriving in an open tab starts over on it; while one waits, nothing routes over its screen.
+  window.addEventListener("hashchange", () => {
+    if (!DESKTOP && /(^#|&)handoff=/.test(location.hash)) return (handoff = keptHandoff()), start();
+    if (handoff) return;
+    me?.signedIn ? route() : linkGrant() && signInView();
+  });
   document.getElementById("back").addEventListener("click", backToSettings);
   navigator.serviceWorker?.addEventListener("message", (event) => {
     if (event.data?.type !== "open" || typeof event.data.url !== "string") return;
     const hash = new URL(event.data.url, location.href).hash;
     // The same link again fires no hashchange, so it routes here.
-    if (hash === location.hash) me?.signedIn && route();
+    if (hash === location.hash) me?.signedIn && !handoff && route();
     else location.hash = hash;
   });
   // Released means running here (public/app-build.js): opened or resumed on an older build, the page reloads into the served one, then tells the hub what it runs.
@@ -5167,7 +5245,7 @@
   }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") checkBuild();
-    if (document.visibilityState !== "visible" || !me?.signedIn) return;
+    if (document.visibilityState !== "visible" || !me?.signedIn || handoff) return;
     (landingUntil = Date.now() + LANDING_MS), load().then(schedule);
     // A device step whose live event came while the page was away shows on return, not only after a reload.
     enroll?.refresh();
