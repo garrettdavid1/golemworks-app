@@ -82,9 +82,9 @@
     {
       "topic": "requests",
       "title": "Requests",
-      "name": "Requests",
+      "name": "Report a bug",
       "line": "Send a bug, an idea or a question to the person who runs your hub.",
-      "show": "#settings settings-account"
+      "show": "#settings settings-report"
     }
   ] };
   root.FEATURES = FEATURES;

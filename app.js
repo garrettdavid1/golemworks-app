@@ -9,6 +9,8 @@
   if (DESKTOP) document.documentElement.dataset.surface = "desktop";
   // The desktop app's Admin view loads it with &page=admin: the admin's accounts only.
   const DESKTOP_ADMIN = DESKTOP && new URLSearchParams(location.search).get("page") === "admin";
+  // Its Report a bug view loads it with &page=report: the request form only.
+  const DESKTOP_REPORT = DESKTOP && new URLSearchParams(location.search).get("page") === "report";
   // The desktop's door value (#door=, from golemd): which account this computer's sign-in and first passkey are for; kept for this tab, gone from the address.
   const DOOR = DESKTOP ? keptDoor() : null;
   function keptDoor() {
@@ -266,7 +268,7 @@
   const opened = (what, ...args) => (sealed ? sealed[what](...args) : args.at(-1));
 
   // Send a request's form (public/requests.js); it keeps what was typed across re-renders.
-  const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => lastScreen, rerender: () => render() }) : null;
+  const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => (DESKTOP_REPORT ? "report" : DESKTOP ? null : lastScreen), rerender: () => render(), operator: () => Boolean(me?.operator) }) : null;
 
   /** This device's time zone, as a query value. */
   const timeZone = () => encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
@@ -774,10 +776,10 @@
     const page = screen === "overlords" ? SETTINGS_PAGES.find((p) => p.id === settingsPage) : null;
     const adminTab = tabs.querySelector('[data-screen="admin"]');
     if (adminTab) adminTab.hidden = !me?.operator;
-    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : "Account") : page?.name || { admin: "Admin", fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", start: "Set up your computer" }[screen];
+    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : DESKTOP_REPORT ? "Report a bug" : "Account") : page?.name || { admin: "Admin", fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", start: "Set up your computer" }[screen];
     document.getElementById("back").hidden = !page;
     document.querySelector(".brand-mark").hidden = Boolean(page);
-    const view = { admin: adminView, fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView, start: startView }[screen]();
+    const view = { admin: adminView, report: reportView, fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView, start: startView }[screen]();
     main.replaceChildren(...[].concat(view));
     // Cards scrolled out of view stand still, as on the desktop.
     const board = document.getElementById("board");
@@ -3364,6 +3366,7 @@
     { id: "voice", name: "Voice", parts: ["voice"] },
     { id: "account", name: "Account", parts: ["encryption", "device", "services", "requests"] },
     { id: "changelog", name: "Changelog", parts: ["changelog"] },
+    { id: "report", name: "Report a bug", parts: ["requests"] },
   ];
 
   /** One group of Settings: its heading and panels, or nothing when it does not apply. */
@@ -3389,8 +3392,8 @@
     if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
     // The operator's Admin: every account, ban and unban, and the log of them (README "Banning an account").
     if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
-    // Send a request (public/requests.js): every account but the operator's, once the hub is set up for them.
-    if (part === "requests") return me?.requests && !me.operator && requestForm ? [h("h2", { class: "group", id: "requests" }, "Send a request"), requestForm.panel()] : [];
+    // Send a request (public/requests.js), also the Report a bug page: a hub not set up for requests says so instead of showing nothing.
+    if (part === "requests") return me && requestForm ? [h("h2", { class: "group", id: "requests" }, "Send a request"), me.requests ? requestForm.panel() : requestForm.off(me.operator)] : [];
     const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
     return DESKTOP ? group("Changelog", changes) : [changes];
   }
@@ -3490,10 +3493,17 @@
 
   /** The Settings screen (#settings, or the older #overlords): the phone's list of pages or the open page; the desktop app's Account view is one page, Encryption first. */
   function overlordsView() {
+    // Before the feed: a feed that will not load is a thing to report.
+    if (!DESKTOP && settingsPage === "report") return reportView();
     if (!feed) return loading();
     if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "requests", "changelog"].flatMap(settingsPart);
     const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
     return page ? page.parts.flatMap(settingsPart) : [settingsList()];
+  }
+
+  /** The desktop's Report a bug view: the form alone, under the page's own title. */
+  function reportView() {
+    return settingsPart("requests").slice(1);
   }
 
   /** The Admin screen (#admin; the desktop's ?page=admin): every account, sign-up links and the Ban log, for the hub's operator only. The hub checks each route again. */
@@ -5163,7 +5173,7 @@
   }
 
   // #inbox (an older push or bookmark) lands on Fleet; #overlords (older links, pushes, docs) opens Settings; the desktop shows only Settings.
-  const screenOf = (name) => (DESKTOP ? (DESKTOP_ADMIN ? "admin" : "overlords") : name === "settings" ? "overlords" : name === "admin" ? (me?.operator ? "admin" : "fleet") : ["overlords", "artifacts", "tasks", "waiting", "start"].includes(name) ? name : "fleet");
+  const screenOf = (name) => (DESKTOP ? (DESKTOP_ADMIN ? "admin" : DESKTOP_REPORT ? "report" : "overlords") : name === "settings" ? "overlords" : name === "admin" ? (me?.operator ? "admin" : "fleet") : ["overlords", "artifacts", "tasks", "waiting", "start"].includes(name) ? name : "fleet");
 
   function route() {
     stopReading();
@@ -5181,6 +5191,8 @@
     // reply: a push about a reply in a Chat thread opens that thread over the chat; seq: the Overlord's message it is about, scrolled to and marked.
     if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply"), seq: params.get("seq") };
     closeSheet();
+    // Report a bug always opens on Bug, whatever kind was picked on Account before.
+    if (DESKTOP_REPORT || (settingsPage === "report" && was !== "report")) requestForm?.bug();
     if (screen === "start") startStep = GetStarted.STEPS.some((s) => s.key === sub) ? sub : GetStarted.STEPS[0].key;
     else startHere = false;
     if (screen === "overlords" || screen === "start" || screen === "admin") refreshLists().then(render);

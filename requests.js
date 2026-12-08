@@ -12,10 +12,10 @@
     { id: "other", label: "Other", fields: [["message", "Your message"]] },
   ];
   const MAX_FIELD = 4000;
-  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "Settings", start: "Set up your computer" };
+  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "Settings", start: "Set up your computer", report: "Report a bug" };
 
   /** The form's state lives here, so a re-render keeps what was typed. api(method, path, body); rerender() redraws the page. */
-  function create({ h, api, desktop = false, build = "dev", lastScreen = () => null, rerender = () => {} }) {
+  function create({ h, api, desktop = false, build = "dev", lastScreen = () => null, rerender = () => {}, operator = () => false }) {
     const state = { type: "bug", fields: {}, security: false, busy: false, error: "", sent: null };
     const typeOf = () => TYPES.find((t) => t.id === state.type);
     const ready = () => typeOf().fields.every(([key]) => (state.fields[key] || "").trim());
@@ -47,7 +47,20 @@
       rerender();
     }
 
-    /** The panel for Settings > Account. */
+    /** Back to Bug, keeping any words typed. */
+    function bug() {
+      Object.assign(state, { type: "bug", error: "", sent: null });
+    }
+
+    /** Shown in the form's place on a hub with no requests set up; its operator is told how to turn them on. */
+    function off(operator) {
+      return h("div", { class: "panel stack" }, [
+        h("p", {}, operator ? "Requests are not turned on for this hub yet." : "The person who runs this hub has not turned requests on yet, so a bug cannot be sent from here. Tell them directly."),
+        operator ? h("p", { class: "note" }, "To turn them on: make a fine-grained GitHub token with Issues read and write on one private repository. Set it on the hub as HUB_REQUESTS_GITHUB_TOKEN, set HUB_REQUESTS_REPO to owner/name, then run gw requests setup --repo owner/name on your computer.") : null,
+      ].filter(Boolean));
+    }
+
+    /** The panel for Settings > Account and Report a bug. */
     function panel() {
       const type = typeOf();
       const picker = h("div", { class: "segmented", role: "group", "aria-label": "Kind of request" }, TYPES.map((t) => h("button", { type: "button", class: "small", "aria-pressed": String(t.id === state.type), disabled: state.busy, onclick: () => pick(t.id) }, t.label)));
@@ -66,7 +79,7 @@
       const sent = state.sent ? h("p", { class: "note", role: "status" }, `${state.sent.type} #${state.sent.number} sent. Thank you.`) : null;
       const error = state.error ? h("p", { class: "error", role: "alert" }, state.error) : null;
       return h("form", { class: "panel stack request-form", onsubmit: send }, [
-        h("p", { class: "note" }, "A bug, an idea or a question for the person who runs this hub. It goes to them as you write it."),
+        h("p", { class: "note" }, operator() ? "A bug, an idea or a question. It is filed as you write it in your hub's requests repository, and your Overlord hears of it." : "A bug, an idea or a question for the person who runs this hub. It goes to them as you write it."),
         picker,
         ...boxes,
         security,
@@ -77,7 +90,7 @@
       ].filter(Boolean));
     }
 
-    return { panel, state };
+    return { panel, off, bug, state };
   }
 
   return { TYPES, create };
