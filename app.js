@@ -3927,6 +3927,51 @@
     ]);
   }
 
+  // A link or notification opens these sheets, and anything holding the workshop token can send one: the sheet says so rather than vouch for who asked.
+  const ASKED = "Asked from a computer or a link: check it was you.";
+  let pendingAdminAsk = null; // a request that came while Admin could not load
+
+  /** The Send to phone request in #admin's parameters (act=ban|unban&ref=, act=revoke&link=, act=new-link), or null. */
+  function adminAskOf(params) {
+    const act = params.get("act");
+    return ["ban", "unban", "revoke", "new-link"].includes(act) ? { act, ref: params.get("ref"), link: params.get("link") } : null;
+  }
+
+  /** A Send to phone push from the desktop's Admin page (#admin?act=ban|unban&ref=, act=revoke&link=, act=new-link): opens that action's sheet; its button is the tap Face ID needs. Gone or done already, it says so. */
+  function openAdminAsk(ask) {
+    if (DESKTOP || !me?.operator) return;
+    // Admin did not load (the phone offline, say): keep the request, and the next load opens it.
+    if (!operator) {
+      pendingAdminAsk = ask;
+      return toast("Could not load Admin, so the request from your computer waits. It opens once Admin loads.", true);
+    }
+    pendingAdminAsk = null;
+    // Once only: a reload or Back to this entry shows Admin, not the sheet again.
+    history.replaceState(history.state, "", "#admin");
+    const named = Invites.view(operator, operatorActs);
+    if (ask.act === "new-link") return labelSheet(null);
+    if (ask.act === "revoke") {
+      const l = named.links.find((x) => x.link.id === ask.link && x.link.state === "open");
+      if (!l) return toast("That sign-up link is not open any more.", true);
+      return showSheet([
+        h("h2", { id: "sheet-title" }, `Revoke ${l.title}?`),
+        h("p", { class: "note" }, `${ASKED} Nobody can make an account with it after this.`),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary danger-fill", id: "revoke-confirm", onclick: () => (closeSheet(), revokeSignup(l.link, { asked: true })) }, "Revoke")]),
+      ]);
+    }
+    const a = named.accounts.find((x) => x.row.ref === ask.ref && !x.row.yours);
+    if (!a) return toast("That account is not on this hub any more.", true);
+    if (ask.act === "ban") return a.row.banned ? toast(`${a.title} is banned already.`) : banSheet(a);
+    if (ask.act === "unban") {
+      if (!a.row.banned) return toast(`${a.title} is not banned.`);
+      return showSheet([
+        h("h2", { id: "sheet-title" }, `Unban ${a.title}?`),
+        h("p", { class: "note" }, `${ASKED} They can sign in again, and their computers reconnect.`),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary", id: "unban-confirm", onclick: () => (closeSheet(), unbanAccount(a)) }, "Unban")]),
+      ]);
+    }
+  }
+
   async function unbanAccount(a) {
     try {
       await withFaceId(() => api("POST", `/api/operator/accounts/${encodeURIComponent(a.row.ref)}/unban`));
@@ -3981,8 +4026,9 @@
     render();
   }
 
-  async function revokeSignup(l) {
-    if (!confirm("Revoke this sign-up link? Nobody can make an account with it after this.")) return;
+  /** asked: the desktop's Send to phone sheet was the confirmation already. */
+  async function revokeSignup(l, { asked = false } = {}) {
+    if (!asked && !confirm("Revoke this sign-up link? Nobody can make an account with it after this.")) return;
     try {
       await withFaceId(() => api("DELETE", `/api/signup-invites/${encodeURIComponent(l.id)}`));
       if (signupLink?.id === l.id) signupLink = null;
@@ -4146,6 +4192,7 @@
     try {
       [workshops, passkeys, link, services, operator, downloads] = await Promise.all([api("GET", "/api/workshops").catch(() => null), api("GET", "/api/passkeys").catch(() => null), api("GET", "/api/link").catch(() => null), api("GET", "/api/services").catch(() => null), me?.operator ? api("GET", `/api/operator?zone=${timeZone()}`).catch(() => null) : null, DESKTOP ? null : api("GET", "/api/downloads").catch(() => null)]);
       operatorActs = operator ? await openerOrNull() : null;
+      if (operator && pendingAdminAsk) setTimeout(() => pendingAdminAsk && openAdminAsk(pendingAdminAsk));
       // A code works once: a workshop that was not there when it was made used it, so the card goes back to Pair a workshop.
       if (pairing && workshops?.some((w) => !pairing.before.includes(w.id))) pairing = null;
     } finally {
@@ -5195,7 +5242,9 @@
     if (DESKTOP_REPORT || (settingsPage === "report" && was !== "report")) requestForm?.bug();
     if (screen === "start") startStep = GetStarted.STEPS.some((s) => s.key === sub) ? sub : GetStarted.STEPS[0].key;
     else startHere = false;
-    if (screen === "overlords" || screen === "start" || screen === "admin") refreshLists().then(render);
+    // The desktop's Send to phone: its action opens once the list is loaded.
+    const asked = screen === "admin" ? adminAskOf(params) : null;
+    if (screen === "overlords" || screen === "start" || screen === "admin") refreshLists().then(() => (render(), asked && openAdminAsk(asked)));
     if (screen === "artifacts") loadArtifacts();
     if (screen === "tasks") loadTasks();
     if (screen === "waiting") loadWaiting();
