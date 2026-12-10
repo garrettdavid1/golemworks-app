@@ -240,7 +240,7 @@
           if (!w.sealed?.artifacts || !held) return wasSealed(w.id) || w.sealed ? { ...w, items: [] } : w;
           try {
             const items = list(open(held, view.accountId, w.id, "artifacts", "current", w.sealed.artifacts));
-            return { ...w, items: items.map((item) => ({ ...item, url: typeof item?.url === "string" && ARTIFACT_URL.test(item.url) ? item.url : null })) };
+            return { ...w, items: items.map((item) => ({ ...item, url: typeof item?.url === "string" && ARTIFACT_URL.test(item.url) ? item.url : null, pinnedAt: typeof item?.pinnedAt === "string" && !Number.isNaN(Date.parse(item.pinnedAt)) ? item.pinnedAt : null })) };
           } catch {
             return { ...w, items: [] };
           }

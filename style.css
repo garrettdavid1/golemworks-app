@@ -520,6 +520,8 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .waiting-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .waiting-actions a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; font-size: 13px; }
 .waiting-link { color: var(--accent); font-size: 13px; }
+.waiting-approved { font-size: 13px; font-weight: 700; color: var(--done); }
+.waiting-approved.stale { color: var(--stale); }
 .tag.waiting-kind[data-kind="gate"], .tag.waiting-kind[data-kind="stopped"] { background: var(--queued); }
 .safety-code { font: 600 26px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-align: center; margin: 12px 0; }
 

@@ -104,10 +104,16 @@
   let boardView = "active"; // which of the desktop Board's views Golems shows: active, standby or completed
   let focus = null; // { key, sheet } from a push's link: the golem card to bring into view, or its sheet to open
   let bannerLater = false; // the encryption banner's Later: hidden until the page reloads
+  let licenseLater = false; // the license reminder's Later, the same way
+  let renewedAt = 0; // back from a renewal checkout (?renewed=1): the lapsed page waits RENEWING_MS for the payment to land
+  let renewingTimer = null;
+  let licensePage = false; // the lapsed or renewing page is up: no poll or stream until start() leaves it
+  const RENEWING_MS = 2 * 60 * 1000;
+  const RENEWING_POLL_MS = 5000;
   let toEncryption = false; // the banner's button: Settings opens at Encryption with the current step's sheet
   let settingsPage = ""; // the open Settings page on the phone (#settings/<id>), empty on the list
   const filters = { workshop: "", workspace: "" };
-  const drafts = new Map(); // ask key -> { text, option }: survives the 10-second re-render
+  const drafts = typeof ChatDrafts === "object" ? ChatDrafts.persistedMap(localStorage) : new Map(); // key -> { text, option }: survives the 10-second re-render; a chat box's words also survive a reload
   const sending = new Set(); // ask keys with an answer in flight
   const MAX_SAY = 2000;
 
@@ -282,7 +288,7 @@
     });
     const data = await response.json().catch(() => ({}));
     // confirm: on a desktop, the change a 428 wants its own passkey check for.
-    if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { status: response.status, confirm: data.confirm || null, suspended: data.suspended === true ? data : null });
+    if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { status: response.status, confirm: data.confirm || null, suspended: data.suspended === true ? data : null, lapsed: data.lapsed || null });
     return data;
   }
 
@@ -694,7 +700,8 @@
       conn.dataset.state = "";
       prepareConfirm();
     } catch (error) {
-      if (error.status === 401) return start();
+      // 401: signed out; lapsed: hub services ended since the page loaded, and start() shows why.
+      if (error.status === 401 || error.lapsed) return start();
       conn.textContent = "Offline";
       conn.dataset.state = "error";
     }
@@ -753,6 +760,7 @@
 
   function schedule() {
     clearTimeout(pollTimer);
+    if (licensePage) return;
     if (document.visibilityState === "visible") pollTimer = setTimeout(async () => {
       await load();
       // A device step whose live event was missed (the page asleep, the stream reconnecting) still shows within one poll.
@@ -764,7 +772,7 @@
   // ---------- screens ----------
 
   function render() {
-    if (!me?.signedIn) return;
+    if (!me?.signedIn || licensePage) return;
     const needing = needCount();
     badge.hidden = !needing;
     badge.textContent = String(needing);
@@ -793,6 +801,18 @@
     // Held while the welcome is open: a new user sees only the welcome.
     const welcome = typeof Tour !== "undefined" && Tour.open();
     const said = !bannerLater && !welcome && typeof EncryptionGuide !== "undefined" ? EncryptionGuide.banner(feed?.encryption, enroll?.view(), { desktop: DESKTOP, screen: screen === "overlords" && !settingsPage ? "settings" : screen }) : null;
+    // A license reminder comes first (README "Lapsed licenses"); its Later hides it until the page reloads, as the encryption banner's does.
+    const reminder = !licenseLater && !welcome && typeof LicenseNotice !== "undefined" ? LicenseNotice.banner(me?.license) : null;
+    if (reminder) {
+      bannerNode.hidden = false;
+      if (bannerNode.dataset.key === reminder.key) return;
+      bannerNode.dataset.key = reminder.key;
+      bannerNode.replaceChildren(
+        h("div", { class: "grow" }, [h("strong", {}, reminder.title), h("span", { class: "note" }, reminder.detail)]),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => ((licenseLater = true), showBanner()) }, "Later"), reminder.action ? h("button", { type: "button", class: "small primary", id: "license-renew", onclick: (e) => renew(e.currentTarget) }, reminder.action) : null]),
+      );
+      return;
+    }
     const key = said ? `${said.title}|${said.action}` : "";
     bannerNode.hidden = !said;
     // Rebuilt only when it says something new, so a poll never swaps a button under a finger.
@@ -1583,6 +1603,8 @@
     const workspaces = [...new Set(feed.workshops.flatMap((w) => w.golems.map((g) => g.workspace)).filter(Boolean))].sort();
     if (filters.workspace && !workspaces.includes(filters.workspace)) filters.workspace = "";
     const bar = h("div", { class: "filters" }, [select("Workshop", "workshop", feed.workshops.map((w) => [w.id, w.name])), select("Workspace", "workspace", workspaces.map((s) => [s, s]))]);
+    // A refunded license pairs nothing, so its Fleet offers no setup.
+    if (!feed.workshops.length && downloads?.refunded) return h("div", { class: "empty" }, [h("strong", {}, "No computer"), "This license was refunded, so it pairs no computer."]);
     if (!feed.workshops.length) return h("div", { class: "empty" }, [h("strong", {}, "No computer yet"),"Install Golemworks on a computer and pair it, then its golems show here.", h("div", {}, h("button", { type: "button", class: "primary", "data-start-link": "", onclick: () => (location.hash = "#start") }, "Set up your computer"))]);
     // The overlords lead, in rank order and whatever the filters, each with what it asks the operator and the controls on its card.
     const rows = overlordRows();
@@ -4460,6 +4482,66 @@
     render();
   }
 
+  // ---------- the license's reminders and lapsed page (public/license-notice.js, README "Lapsed licenses") ----------
+
+  /** Renew: the hub opens a renewal checkout with this account's email filled in; the vendor's page then takes the payment. */
+  async function renew(button) {
+    if (button) button.disabled = true;
+    try {
+      const { url } = await api("POST", "/api/license/renew", {});
+      if (DESKTOP) window.open(url, "_blank", "noopener");
+      else location.assign(url);
+    } catch (error) {
+      toast(error.message, true);
+    }
+    if (button) button.disabled = false;
+  }
+
+  /** Nothing else loads behind a license page: no poll and no event stream; render() draws nothing over it (golem motion asks it to). */
+  function quietForLicense() {
+    licensePage = true;
+    if (typeof Tour !== "undefined") Tour.stop();
+    clearTimeout(pollTimer);
+    events?.close();
+    events = null;
+  }
+
+  /** Paid, the webhook not yet in: says so (no second Renew) and asks again every few seconds, then shows whatever holds. */
+  function renewingView() {
+    quietForLicense();
+    tabs.hidden = true;
+    bannerNode.hidden = true;
+    main.replaceChildren(h("div", { class: "signin lapsed-signin" }, [
+      h("img", { src: "/icons/icon-192.png", alt: "" }),
+      h("h2", {}, "Thanks for renewing"),
+      h("p", { id: "renewing" }, "The payment is being confirmed. Mobile turns back on by itself, usually within a minute."),
+    ]));
+    clearTimeout(renewingTimer);
+    renewingTimer = setTimeout(() => start(), RENEWING_POLL_MS);
+  }
+
+  /** A lapsed or refunded license's whole page: what ended, what still works, Renew, the download page and sign out. */
+  function lapsedView(license) {
+    quietForLicense();
+    tabs.hidden = true;
+    title.textContent = "Golemworks";
+    document.getElementById("back").hidden = true;
+    bannerNode.hidden = true;
+    const said = LicenseNotice.page(license);
+    const download = `${HUB || location.origin}/download`;
+    const renewButton = said.renew ? h("button", { type: "button", class: "primary", id: "lapsed-renew", onclick: (e) => renew(e.currentTarget) }, "Renew") : null;
+    main.replaceChildren(h("div", { class: "signin lapsed-signin" }, [
+      h("img", { src: "/icons/icon-192.png", alt: "" }),
+      h("h2", {}, said.title),
+      ...said.lines.map((line) => h("p", {}, line)),
+      renewButton,
+      license.stage === "refunded" ? null : h("p", { class: "note" }, ["Reinstall from ", h("a", { href: download, target: "_blank", rel: "noopener", id: "lapsed-download" }, download.replace(/^https?:\/\//, "")), ", signed in on the computer."]),
+      h("button", { type: "button", id: "lapsed-sign-out", onclick: signOut }, "Sign out"),
+      // As Settings > Account offers it: the account and what the hub holds for it, erased with Face ID.
+      !me?.operator && !DESKTOP ? h("button", { type: "button", class: "small danger", id: "lapsed-delete", onclick: deleteOwnAccount }, "Delete account") : null,
+    ]));
+  }
+
   async function signOut() {
     events?.close();
     await api("POST", "/api/auth/logout").catch(() => {});
@@ -4497,15 +4579,16 @@
       const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: options });
       const verify = () => api("POST", "/api/auth/register/verify", { challengeId, response, name: deviceName(), ...grant, ...(DESKTOP ? { surface: "desktop" } : {}) });
       // A desktop's check is for this one registration, so it comes after the new passkey is made.
-      await (!grant && me?.strict ? withFaceId(verify) : verify());
+      const verified = await (!grant && me?.strict ? withFaceId(verify) : verify());
       made = true;
       passkeyTurnEnd(turn);
       if (grant) {
         // ?surface=desktop stays: a reload must still be the desktop's page.
-        // A new account has no workshop yet: it lands on Set up your computer (README "Set up your computer").
-        history.replaceState(null, "", `${location.pathname}${location.search}${grant.signup && !DESKTOP ? "#start" : "#fleet"}`);
+        // A new account (a sign-up link, or a bought account's first passkey) has no workshop yet: it lands on Set up your computer (README "Set up your computer").
+        const signedUp = Boolean(grant.signup || verified?.signedUp);
+        history.replaceState(null, "", `${location.pathname}${location.search}${signedUp && !DESKTOP ? "#start" : "#fleet"}`);
         await start();
-        return toast(grant.signup ? "Your account is ready. Next, set up your computer." : "Passkey added.");
+        return toast(signedUp ? "Your account is ready. Next, set up your computer." : "Passkey added.");
       }
       toast("Passkey added.");
       await refreshLists();
@@ -4777,8 +4860,10 @@
 
   function showArtifacts() {
     if (!artifactCards || !artifacts) return;
-    const { groups, shown, total, searching } = ArtifactList.groups(artifacts, { ...artifactFilters, query: artifactQuery });
-    const nodes = groups.flatMap(({ w, entries }) => [h("h2", { class: "group" }, `${w.name} · ${entries.length}${w.online ? "" : " · offline"}`), ...entries.map(({ item, snippet }) => artifactCard(w, item, snippet))]);
+    const { pinned, groups, shown, total, searching } = ArtifactList.groups(artifacts, { ...artifactFilters, query: artifactQuery });
+    const several = artifacts.workshops.length > 1;
+    const nodes = pinned.length ? [h("h2", { class: "group artifact-pinned" }, `Pinned · ${pinned.length}`), ...pinned.map(({ w, item, snippet }) => artifactCard(w, item, snippet, several))] : [];
+    nodes.push(...groups.flatMap(({ w, entries }) => [h("h2", { class: "group" }, `${w.name} · ${entries.length}${w.online ? "" : " · offline"}`), ...entries.map(({ item, snippet }) => artifactCard(w, item, snippet))]));
     const none = searching ? `No artifacts match “${artifactQuery.trim()}”${artifactFilters.workshop || artifactFilters.kind ? " with these filters" : ""}.` : total ? "Nothing matches these filters." : "Claude artifacts your golems publish and the Markdown they write show here.";
     if (!shown) nodes.push(h("div", { class: "empty" }, [h("strong", {}, "No artifacts"), none]));
     artifactCards.replaceChildren(...nodes);
@@ -4789,8 +4874,8 @@
 
   const SNIPPET_FIELD = { url: "Link", path: "Path", description: "Description", body: "Text" };
 
-  function artifactCard(w, item, snippet = null) {
-    const parts = [item.kind === "claude" ? "Claude artifact" : "Markdown", ago(item.at), item.golem, item.workspace].filter(Boolean);
+  function artifactCard(w, item, snippet = null, showWorkshop = false) {
+    const parts = [item.kind === "claude" ? "Claude artifact" : "Markdown", ago(item.at), item.golem, item.workspace, showWorkshop ? w.name : null].filter(Boolean);
     const meta = parts.flatMap((part, index) => [...(index ? [" · "] : []), ...(part === item.golem || part === item.workspace ? searchMarked(part) : [part])]);
     const gone = item.state === "deleted";
     const title = searchMarked(item.title);
@@ -4803,11 +4888,11 @@
       snippet ? h("div", { class: "card-meta artifact-snippet" }, [h("span", { class: "artifact-snippet-field" }, SNIPPET_FIELD[snippet.field] || snippet.field), " ", ...searchMarked(snippet.text)]) : null,
       item.namesOnly ? h("div", { class: "card-status" }, "Names only: open it on the desktop") : null,
       item.state === "failed" && item.error ? h("div", { class: "card-attention" }, item.error) : null,
-      !item.state || item.state === "failed"
-        ? h("div", { class: "row artifact-actions" }, [h("button", { type: "button", class: "small danger", onclick: () => confirmMark(w, item) }, item.state === "failed" ? "Try again" : "Mark for deletion")])
-        : item.state === "marked"
-          ? h("div", { class: "row artifact-actions" }, [h("button", { type: "button", class: "small", onclick: () => unmark(w, item) }, "Unmark")])
-          : null,
+      gone ? null : h("div", { class: "row artifact-actions" }, [
+        item.pinnable ? h("button", { type: "button", class: "small artifact-pin", "aria-pressed": item.pinnedAt ? "true" : "false", onclick: (e) => pin(w, item, !item.pinnedAt, e.currentTarget) }, item.pinnedAt ? "Unpin" : "Pin") : null,
+        !item.state || item.state === "failed" ? h("button", { type: "button", class: "small danger", onclick: () => confirmMark(w, item) }, item.state === "failed" ? "Try again" : "Mark for deletion") : null,
+        item.state === "marked" ? h("button", { type: "button", class: "small", onclick: () => unmark(w, item) }, "Unmark") : null,
+      ]),
     ]);
   }
 
@@ -4864,6 +4949,20 @@
       const out = await sent;
       item.state = out.state;
       toast("Marked for deletion");
+    } catch (error) {
+      toast(error.message, true);
+    }
+    render();
+    loadArtifacts();
+  }
+
+  async function pin(w, item, pinned, button) {
+    // One tap at a time: a second before the answer would act on the old pin.
+    if (button) button.disabled = true;
+    try {
+      const out = await api("POST", `/api/artifacts/${encodeURIComponent(w.id)}/${item.id}/${pinned ? "pin" : "unpin"}`, {});
+      item.pinnedAt = out.pinnedAt;
+      toast(pinned ? "Pinned" : "Unpinned");
     } catch (error) {
       toast(error.message, true);
     }
@@ -4936,6 +5035,12 @@
       actions.push(h("button", { type: "button", class: "small", onclick: () => waitingTask(item, { status: "done" }, "Done") }, "Done"));
       actions.push(h("button", { type: "button", class: "small", onclick: () => waitingTask(item, { waitingOn: { person: item.person, followUp: plusDays(3) } }, "Snoozed 3 days") }, "Snooze 3 days"));
     }
+    // Approve, OK to merge: the merge OK for the head commit this card shows; the workshop refuses it when the PR has newer commits.
+    const approval = item.kind === "pr" ? item.approval : null;
+    const approvedHere = approval && approval.head === item.head;
+    if (item.kind === "pr" && item.postId && item.head && !approvedHere) {
+      actions.push(h("button", { type: "button", class: "small primary waiting-approve", onclick: () => answerPost(item, { decision: "approve", head: item.head }) }, `${approval ? "Approve again" : "Approve"}, OK to merge (${item.head.slice(0, 12)})`));
+    }
     if (item.postId) {
       for (const [i, option] of item.options.entries()) actions.push(h("button", { type: "button", class: "small", onclick: () => answerPost(item, { option: i }) }, option));
       actions.push(h("button", { type: "button", class: "small", onclick: () => replyPost(item) }, "Reply"));
@@ -4948,6 +5053,7 @@
       item.unblocks ? h("div", { class: "card-meta waiting-unblocks" }, linked(item.unblocks)) : null,
       item.detail ? h("div", { class: "waiting-detail" }, linked(item.detail)) : null,
       item.url ? h("a", { class: "waiting-link", href: item.url, target: "_blank", rel: "noopener noreferrer" }, "Open the PR") : null,
+      approval ? h("div", { class: `waiting-approved${approvedHere ? "" : " stale"}` }, `Approved by ${approval.by}, ${ago(approval.at)}, at ${approval.head.slice(0, 12)}${approvedHere ? "" : `. New commits since: the head is now ${item.head.slice(0, 12)}`}`) : null,
       meta ? h("div", { class: "card-meta" }, meta) : null,
       actions.length ? h("div", { class: "row waiting-actions" }, actions) : null,
     ]);
@@ -4976,7 +5082,7 @@
     closeSheet();
     try {
       await sent;
-      toast(body.decision === "dismiss" ? "Dismissed" : `Sent to ${item.golem || "its overlord"}`);
+      toast(body.decision === "dismiss" ? "Dismissed" : body.decision === "approve" ? `Approved: your OK to merge went to ${item.golem || "its golem"}` : `Sent to ${item.golem || "its overlord"}`);
     } catch (error) {
       toast(error.message, true);
     }
@@ -5260,6 +5366,7 @@
   }
 
   async function start() {
+    licensePage = false;
     try {
       me = await api("GET", "/api/me");
     } catch {
@@ -5280,6 +5387,15 @@
     freshUntil = Date.parse(me.freshUntil || "") || 0; // signing in counts as the check
     prepareConfirm();
     if (handoff) return handoffView();
+    // Back from the renewal checkout: the address forgets ?renewed=1, so a reload thanks nobody twice.
+    if (new URLSearchParams(location.search).get("renewed") === "1") {
+      renewedAt = Date.now();
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
+    // Hub services ended (README "Lapsed licenses"): the page says so and offers Renew; nothing else would load.
+    if (typeof LicenseNotice !== "undefined" && LicenseNotice.lapsed(me.license)) return renewedAt && Date.now() - renewedAt < RENEWING_MS ? renewingView() : lapsedView(me.license);
+    if (renewedAt) toast("Thanks for renewing. Your new year has started.");
+    renewedAt = 0;
     // The desktop's golem motion: one-off effects re-render the Fleet; nothing moves while the app is hidden.
     if (hasGolems() && !golemsStarted) {
       golemsStarted = true;
@@ -5294,6 +5410,8 @@
     listen();
     landingUntil = Date.now() + LANDING_MS;
     await load();
+    // The license lapsed while the page loaded: load() showed its page, and nothing more starts behind it.
+    if (licensePage) return;
     schedule();
     // Unasked once on each new phone or browser (README "Mobile welcome"), never over Set up your computer, where a new sign-up lands.
     if (!DESKTOP && typeof Tour !== "undefined" && sheet.hidden && feed && !Tour.seen() && screen !== "start") {

@@ -13,6 +13,7 @@
   const TERMINAL = { mac: "Terminal", windows: "PowerShell" };
   const OPEN_TERMINAL = { mac: "press Command and Space, type Terminal, press Enter", windows: "press the Windows key, type PowerShell, press Enter" };
   const ENTER = { mac: "Return", windows: "Enter" };
+  const COMPUTER = { mac: "Mac", windows: "Windows PC" };
 
   /** What this browser runs on: a phone or tablet, or a computer and which one. An iPad asking for desktop pages says Macintosh but has touch. */
   function deviceOf(userAgent = "", touchPoints = 0) {
@@ -92,7 +93,7 @@
       ...(ctx.computer ? [] : [h("p", {}, ["Get this line to the computer yourself, for example with AirDrop, or type it there. Don't send it in a message or email: anyone with it can install your copy."])]),
       commandPanel(ctx),
       h("ol", { class: "start-steps" }, [
-        h("li", {}, `Open ${TERMINAL[platform]} on the ${PLATFORMS[platform]}: ${OPEN_TERMINAL[platform]}.`),
+        h("li", {}, `Open ${TERMINAL[platform]} on the ${COMPUTER[platform]}: ${OPEN_TERMINAL[platform]}.`),
         h("li", {}, `Paste the line and press ${ENTER[platform]}.`),
       ]),
       h("p", { class: "note" }, platform === "mac"
