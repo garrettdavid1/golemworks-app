@@ -677,7 +677,7 @@
 
   const pill = (state, g = null) => h("span", { class: "pill", "data-state": state }, [h("span", { class: "dot", "data-state": state }), stateLabel(state, g)]);
   // Only an overlord's blocked reads "Needs you": a golem's need is its overlord's to handle first.
-  const stateLabel = (state, g) => (state === "blocked" && g && g.type !== "overlord" ? "Blocked" : STATE_LABEL[state] || state);
+  const stateLabel = (state, g) => (state === "blocked" && g && g.type !== "overlord" ? "Blocked" : state === "queued" && g?.queueLane ? `Queued for a ${g.queueLane} slot` : STATE_LABEL[state] || state);
 
   // ---------- data ----------
 
@@ -3399,7 +3399,7 @@
       // A required account never sees encryption by name: its group is the devices list (README "Encryption devices").
       return encryption ? [h("h2", { class: "group", id: "encryption" }, feed.encryption?.state === "required" ? "Your devices" : "Encryption"), encryption] : [];
     }
-    if (part === "general") return [h("div", { class: "panel stack" }, [h("div", { "data-tour": "notifications" }, [pushRow()]), themeRow(), tourRow()])];
+    if (part === "general") return [h("div", { class: "panel stack" }, [h("div", { "data-tour": "notifications" }, [pushRow()]), themeRow(), textSizeRow(), tourRow()])];
     if (part === "overlords") {
       if (!feed.workshops.length) return group("Overlords", h("p", { class: "note" }, DESKTOP ? "No overlords yet: pair a workshop below." : "No overlords yet: pair a workshop under Settings > Mobile."));
       return group("Overlords", h("p", { class: "note" }, "Drag to rank: rank orders the overlords at the top of Fleet. Only an overlord needing you sends a notification; a golem's need goes to its overlord."), rankList());
@@ -3737,13 +3737,13 @@
   }
 
   /** A link's Copy button: the write starts inside the tap, as iOS requires; refused, the link is selected for the phone's own Copy. */
-  async function copyLink(url, shown, said) {
+  async function copyLink(url, shown, said, failed = "Could not copy. Press and hold the link, then tap Copy.") {
     if (await tryCopy(url)) {
       toast(said);
       return true;
     }
     getSelection()?.selectAllChildren(shown);
-    toast("Could not copy. Press and hold the link, then tap Copy.", true);
+    toast(failed, true);
     return false;
   }
 
@@ -4242,6 +4242,14 @@
     return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Theme")]), theme]);
   }
 
+  /** Text size for this phone (theme.js GolemworksTextSize): on top of the phone's own setting where the browser follows it. */
+  function textSizeRow() {
+    const label = (scale) => (scale === 1 ? "Default" : `${Math.round(scale * 100)}%`);
+    const size = h("select", { "aria-label": "Text size", onchange: (e) => GolemworksTextSize.set(Number(e.target.value)) }, GolemworksTextSize.STEPS.map((scale) => h("option", { value: String(scale) }, label(scale))));
+    size.value = String(GolemworksTextSize.current());
+    return h("div", { class: "row" }, [h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Text size")]), size]);
+  }
+
   function phonePanel() {
     const panel = h("div", { class: "panel stack" });
     // The phone has Theme under General; the desktop app's one page keeps it here.
@@ -4710,6 +4718,8 @@
     document.getElementById("back").hidden = true;
     document.querySelector(".brand-mark").hidden = false;
     const grant = linkGrant();
+    // A computer's browser never makes a phone's passkey, so an account begun there could never hold its key: the link goes to the phone first.
+    if (grant && !grant.setupToken && !DESKTOP && typeof SignupQR !== "undefined" && !SignupQR.phoneBrowser()) return toPhoneView();
     const button = grant
       ? h("button", { type: "button", class: "primary", onclick: () => registerPasskey(grant) }, grant.signup ? "Create my account" : DESKTOP ? "Create a passkey for this computer" : "Create a passkey for this device")
       : h("button", { type: "button", class: "primary", onclick: signIn }, "Sign in with passkey");
@@ -4731,6 +4741,13 @@
       DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
       siteHomeLink(grant) ? h("p", { class: "note new-here" }, ["New here? ", h("a", { href: "/" }, "See what Golemworks does")]) : null,
     ]));
+  }
+
+  /** A sign-up or invite link opened in a computer's browser: its QR code and text for the phone, and no passkey made here. */
+  function toPhoneView() {
+    const link = location.href;
+    const shown = h("span", { class: "invite-url", id: "qr-link" }, link);
+    main.replaceChildren(h("div", { class: "signin qr-signup" }, SignupQR.panel(h, link, shown, () => copyLink(link, shown, "Link copied", "Could not copy. The link is selected: copy it from there."))));
   }
 
   /** The desktop app on this computer asked to sign in through this browser: one press, with its own passkey check, sends it a one-time grant on its loopback port, which only the app (holding the PKCE verifier) can spend. */

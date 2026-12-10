@@ -5,6 +5,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://hub.golemworks.app; base-uri 'none'; form-action 'self'" />
   <meta name="golemworks-hub" content="https://hub.golemworks.app" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- Chrome on Android: the phone's text size scales the root font size, which every rem size follows. -->
+  <meta name="text-scale" content="scale" />
   <title>Golemworks</title>
   <meta name="description" content="Golemworks Mobile: your workshops' overlords and golems" />
   <meta name="theme-color" content="#0a0f1e" media="(prefers-color-scheme: dark)" />
@@ -13,15 +15,15 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Golemworks" />
-  <meta name="golemworks-build" content="8e9d907f2979d81dd5d3a867b2fff21a9ece4ca1" />
+  <meta name="golemworks-build" content="42072e39c2994e2563942d610a9dd018a5a7c98a" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
   <link rel="stylesheet" href="/vendor/golemworks/golem-art/golem-art.css" integrity="sha384-64Uh0UYnV8BpfgNXRTqHGofxVbGXR6Po5KrENeiGNqVrVoTd5r1S1PWIbYRO70lF" />
-  <link rel="stylesheet" href="/style.css" integrity="sha384-X0EBzT7V5Z8heSCCFP/TJiO0uNGT4vGV9Y0O/g9qC8GR4qAAGLkLopSDhDhHUK9Q" />
+  <link rel="stylesheet" href="/style.css" integrity="sha384-GplOqtUfR+vduXhQSqP3L4NEFyekxGKrRvAXGTB8lrqIIPwnls6lRF7YJ5LbM6bu" />
   <link rel="stylesheet" href="/vendor/golemworks/golems.css" integrity="sha384-oTP6Q4etdxyW/XV95UfUOij+XowAAYjmKkxG4ZoEIa5gSXV3HFqkIV10YNYvWvFd" />
   <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-qT/BbQqF0Zd9hgDpdS7k41AjaX690Djb0LI5L0cqjh/oVvsmMj9cjlh0g40VoUES" />
-  <script src="/theme.js" integrity="sha384-pJVKV8WIdeu+3SbskQZoixL1TeoRRHw0cNdzFIUjge2vN0R20EVqVw3Ds7cDnpVL"></script>
+  <script src="/theme.js" integrity="sha384-X/QnpOWmY6S4bsu5JOZdywjOxXmooWwLzBNav/qhwsXIiucCaWmmx+Whd4M0/f9s"></script>
 </head>
 <body>
   <div id="app">
@@ -45,6 +47,8 @@
     <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
   </div>
   <script src="/vendor/simplewebauthn.js" integrity="sha384-06g944bCm8L/wG3i0Q8PdB8jccE4GdpHdNCa1tJY8eMqoP3GIHGJdL6B5lD5OMGD"></script>
+  <script src="/vendor/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA"></script>
+  <script src="/signup-qr.js" integrity="sha384-bKdMVAcKaLMymwhBTIkVmSDUBJQ6Y+sXQmamoepmcGvPzVPyu0kHvuv5Efcuc1II"></script>
   <script src="/vendor/golemworks/merged-today.js" integrity="sha384-ah04DSrMAiSSR6OqHRMAy73Elu69WTHGuWHMQI6555lSPDuoJkVTA/i6x7QqBAA3"></script>
   <script src="/vendor/golemworks/golem-art/golem-art.js" integrity="sha384-BhdOVvuWUQyaCVXl605z8xO4Fe9ydv/5kG2FYCXIEm6ne6d+hxPrbcheOTLrcqAP"></script>
   <script src="/vendor/golemworks/golem-path.js" integrity="sha384-7g9jgjF9/JYEUXiFiIrvVdpS2bOKE3Zwu4t3sxgfd6gFoOhES1OCSaMi2YthXKcU"></script>
@@ -81,11 +85,11 @@
   <script src="/artifact-search.js" integrity="sha384-0wXSPKbkHeNr3jd6SvmJtZsuN+HUznK7UGRvmc7itsb59Q63A0Tb03BL+dY2qGOL"></script>
   <script src="/artifact-list.js" integrity="sha384-SlR79dloc8xtM7f/iXN47+MB5pa0Olxc9Q1+7QjCD+jV19cfEfvG9Fn2ZEvcMsvO"></script>
   <script src="/vendor/markdown-it.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
-  <script src="/vendor/purify.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx"></script>
+  <script src="/vendor/purify.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc"></script>
   <script src="/tour.js" integrity="sha384-i7FxaC31va+WuPzr53Ez58A+9SsxbSko/ePQuGYLdU31Qpwciy4JnzlvbJs6nV2p"></script>
   <script src="/features.js" integrity="sha384-Idteb8/8Va2IGzToyhXT643CxW4pSSWAEdyUX1+08W1jrnZnQpsjEvNm//YKTV8z"></script>
   <script src="/get-started.js" integrity="sha384-19u0X4pJaImgDeXfcH4I3cejWp3dwIRNqpMovyVOOCkjvD4/b8pNtPR5JbMSiI/A"></script>
   <script src="/app-build.js" integrity="sha384-eel+LpOmiFYY7kS8pdNhuLeQESbuBrPzkjmbsdRLAC7GnEzAAoWqgWYcfyECnVEC"></script>
-  <script src="/app.js" integrity="sha384-L7H8fZ1eKwb5eGd4ic4fqwdAKqGn4rNCFZIRPe5dRzoJuCEbI80pgNznX07/mIWb"></script>
+  <script src="/app.js" integrity="sha384-UjdxJwqVrCUQ3J9uFRwGZWrD6T1fWsCBdNAZlEeWsVyGPo2fMRolRckMt69Y2gfz"></script>
 </body>
 </html>
