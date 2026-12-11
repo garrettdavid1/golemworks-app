@@ -2172,6 +2172,8 @@
     if (!offline && !g.namesOnly && !answering && !pickOnly && !parent && sealed && typeof SlashCommands !== "undefined") slash = SlashCommands.attach(box, { load: () => commandsOf(g), place: quiet ? form.querySelector(".chat-composer") : box.nextSibling });
     // The chat ends at its message row: the feed shows what was sent, so no thread under it. Over the row: the leading question, else the bar for put-off ones and any need it cannot answer.
     if (quiet) {
+      // A thread's row stands alone: the Later list and the needs belong to the chat behind it.
+      if (parent) return [form];
       if (lead) return [askFirstCard(lead, g, { count: split.lead.length, queue: [...split.lead, ...split.waited], form, rowKey: key }), laterBar(g), form].filter(Boolean);
       const waits = split?.waited.length ? waitsBar(split.waited, g) : null;
       const later = laterBar(g);
