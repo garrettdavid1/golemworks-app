@@ -3787,6 +3787,13 @@
     ]);
   }
 
+  /** One page of an Admin list (its id is its key) and the pager under it. */
+  function pagedList(id, label, items, row) {
+    const page = ListPager.page(id, [{ items }]);
+    const bar = ListPager.bar(h, page, label, render);
+    return [h("ul", { class: "list", id, ...ListPager.top(id) }, page.groups.flatMap((group) => group.items.map(row))), ...(bar ? [bar] : [])];
+  }
+
   /** The hub operator's: how many accounts and what each holds, as counts only, and the sign-up links that make new ones. */
   function accountsPanel() {
     const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -3795,7 +3802,7 @@
       h("p", { class: "note" }, `${operator.accounts - (operator.bought || 0)} of ${operator.maxAccounts} accounts${operator.bought ? `, plus ${operator.bought} bought (not held to that limit)` : ""}. You see activity counts, never content: the hub cannot read what any account holds.`),
       operator.backups ? h("p", { class: "note", id: "backup-state" }, backupLine(operator.backups)) : null,
       operator.backups?.on && operator.backups.offsite ? h("p", { class: "note", id: "offsite-state" }, offsiteLine(operator.backups.offsite)) : null,
-      h("ul", { class: "list" }, named.accounts.map((a) => {
+      ...pagedList("accounts", "Accounts", named.accounts, (a) => {
         const r = a.row;
         return h("li", { "data-account": String(r.account) }, [
           h("div", { class: "grow" }, [
@@ -3810,14 +3817,14 @@
           r.yours || DESKTOP ? null : r.banned ? h("button", { type: "button", class: "small", onclick: () => unbanAccount(a) }, "Unban") : h("button", { type: "button", class: "small danger", onclick: () => banSheet(a) }, "Ban"),
           r.yours || DESKTOP ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
         ]);
-      })),
+      }),
     ]);
     if (operator.appeals?.length) {
       const titles = new Map(named.accounts.map((a) => [a.row.ref, a]));
       panel.append(h("h3", { class: "subgroup" }, "Appeals"));
       // On a computer a golem could read an appeal, a stranger's text: the words and Unban stay in Mobile.
       if (DESKTOP) panel.append(h("p", { class: "note", id: "appeals-in-mobile" }, "Read appeals and unban in Mobile."));
-      panel.append(h("ul", { class: "list", id: "appeals" }, operator.appeals.slice(0, 20).map((e) => {
+      panel.append(...pagedList("appeals", "Appeals", operator.appeals, (e) => {
         const a = titles.get(e.ref);
         return h("li", { "data-appeal": e.ref }, [
           h("div", { class: "grow" }, [
@@ -3827,31 +3834,31 @@
           ]),
           DESKTOP || !a ? null : h("button", { type: "button", class: "small", onclick: () => unbanAccount(a) }, "Unban"),
         ]);
-      })));
+      }));
     }
     if (operator.adminLog?.length) {
       const titles = new Map(named.accounts.map((a) => [a.row.ref, a.title]));
       const verb = { ban: "Banned", unban: "Unbanned", delete: "Deleted" };
       panel.append(h("h3", { class: "subgroup" }, "Ban log"));
-      panel.append(h("ul", { class: "list", id: "admin-log" }, operator.adminLog.slice(0, 20).map((e) => h("li", {}, [
+      panel.append(...pagedList("admin-log", "Ban log", operator.adminLog, (e) => h("li", {}, [
         h("div", { class: "grow" }, [
           h("span", { class: "rank-name" }, `${verb[e.action] || e.action} ${titles.get(e.ref) || "a deleted account"}`),
           h("span", { class: "note" }, `${ago(e.at)}${e.by ? ` · by ${e.by}` : ""}${e.reason ? ` · “${e.reason}”` : ""}`),
         ]),
-      ]))));
+      ])));
     }
     if (signupLink && Date.parse(signupLink.expiresAt) > Date.now()) {
       panel.append(linkRow(signupLink, `Sign-up link${signupLink.name ? ` for ${signupLink.name}` : ""}${signupLink.copied ? ", copied" : ""}: one new account, one use, until ${new Date(signupLink.expiresAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`, "Sign-up link copied."));
     }
     if (named.links.length) {
       panel.append(h("h3", { class: "subgroup" }, "Sign-up links"));
-      panel.append(h("ul", { class: "list", id: "signup-links" }, named.links.map((l) => h("li", { "data-signup": l.link.id }, [
+      panel.append(...pagedList("signup-links", "Sign-up links", named.links, (l) => h("li", { "data-signup": l.link.id }, [
         h("div", { class: "grow" }, [
           nameButton(l.title, operatorActs && !DESKTOP ? () => labelSheet(l) : null),
           h("span", { class: "note" }, `${l.note ? `“${l.note}” · ` : ""}${l.line}`),
         ]),
         l.link.state === "open" && !DESKTOP ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l.link) }, "Revoke") : null,
-      ]))));
+      ])));
     }
     // Read only on a computer: a golem could read a link made there, so making, naming and deleting stay in Mobile.
     panel.append(DESKTOP ? h("p", { class: "note", id: "accounts-read-only" }, "Make, name and revoke sign-up links, and ban or delete accounts, in Mobile.") : h("div", { class: "row" }, [h("button", { type: "button", class: "small", id: "make-signup", onclick: () => labelSheet(null) }, "Make a sign-up link")]));
@@ -4885,8 +4892,14 @@
     if (!artifactCards || !artifacts) return;
     const { pinned, groups, shown, total, searching } = ArtifactList.groups(artifacts, { ...artifactFilters, query: artifactQuery });
     const several = artifacts.workshops.length > 1;
-    const nodes = pinned.length ? [h("h2", { class: "group artifact-pinned" }, `Pinned · ${pinned.length}`), ...pinned.map(({ w, item, snippet }) => artifactCard(w, item, snippet, several))] : [];
-    nodes.push(...groups.flatMap(({ w, entries }) => [h("h2", { class: "group" }, `${w.name} · ${entries.length}${w.online ? "" : " · offline"}`), ...entries.map(({ item, snippet }) => artifactCard(w, item, snippet))]));
+    const sections = [{ pinned: true, items: pinned }, ...groups.map(({ w, entries }) => ({ w, items: entries.map((entry) => ({ w, ...entry })) }))];
+    const page = ListPager.page("artifacts", sections, JSON.stringify([artifactFilters, artifactQuery.trim()]));
+    const nodes = page.groups.flatMap((group, i) => [
+      h("h2", { class: group.pinned ? "group artifact-pinned" : "group", ...(i ? {} : ListPager.top("artifacts")) }, group.pinned ? `Pinned · ${group.count}` : `${group.w.name} · ${group.count}${group.w.online ? "" : " · offline"}`),
+      ...group.items.map(({ w, item, snippet }) => artifactCard(w, item, snippet, group.pinned && several)),
+    ]);
+    const bar = ListPager.bar(h, page, "Artifacts", showArtifacts);
+    if (bar) nodes.push(bar);
     const none = searching ? `No artifacts match “${artifactQuery.trim()}”${artifactFilters.workshop || artifactFilters.kind ? " with these filters" : ""}.` : total ? "Nothing matches these filters." : "Claude artifacts your golems publish and the Markdown they write show here.";
     if (!shown) nodes.push(h("div", { class: "empty" }, [h("strong", {}, "No artifacts"), none]));
     artifactCards.replaceChildren(...nodes);
@@ -5032,7 +5045,12 @@
     if (waiting.note) list.append(h("p", { class: "note" }, waiting.note));
     const section = (title, items) => {
       if (!items.length) return;
-      list.append(h("h2", { class: "group" }, `${title} · ${items.length}`), ...items.map(waitingCard));
+      // Each section has its own pages, so a long Now leaves the people and Later in reach.
+      const key = `waiting:${title}`;
+      const page = ListPager.page(key, [{ items }]);
+      list.append(h("h2", { class: "group", ...ListPager.top(key) }, `${title} · ${items.length}`), ...page.groups.flatMap((group) => group.items.map(waitingCard)));
+      const bar = ListPager.bar(h, page, title, render);
+      if (bar) list.append(bar);
     };
     section("Now", waiting.now);
     for (const group of waiting.people) section(`Waiting on ${group.person}`, group.items);
@@ -5225,10 +5243,18 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(t);
     }
-    for (const [name, items] of [...groups].sort(([a], [b]) => a.localeCompare(b))) list.append(h("h2", { class: "group" }, `${name} · ${items.length}`), ...items.map(taskCard));
+    taskGroups(list, [...groups].sort(([a], [b]) => a.localeCompare(b)));
     // While a workshop seals the list, an empty one is not "no tasks": the note above says what is happening.
     if (!shown.length && !tasks.seeding) list.append(h("div", { class: "empty" }, [h("strong", {}, "No tasks"), tasks.tasks.length ? "Nothing matches these filters." : "Add one here, on either desktop, or with gw task add."]));
     return list;
+  }
+
+  /** One page of the tasks under their headings ([[name, tasks]]), and the pager. */
+  function taskGroups(list, groups) {
+    const page = ListPager.page("tasks", groups.map(([name, items]) => ({ name, items })), JSON.stringify(taskFilters));
+    for (const [i, group] of page.groups.entries()) list.append(h("h2", { class: "group", ...(i ? {} : ListPager.top("tasks")) }, `${group.name} · ${group.count}`), ...group.items.map(taskCard));
+    const bar = ListPager.bar(h, page, "Tasks", render);
+    if (bar) list.append(bar);
   }
 
   /** Today: the operator's open tasks due today, then overdue, then urgent ones not yet due, each highest priority first. */
@@ -5243,11 +5269,8 @@
       ["Overdue", mine.filter((t) => t.due && t.due < today).sort((a, b) => b.due.localeCompare(a.due))],
       ["Urgent", mine.filter((t) => t.priority === "urgent" && (!t.due || t.due > today)).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"))],
     ];
-    for (const [name, items] of groups) {
-      if (!items.length) continue;
-      items.sort((a, b) => rank[a.priority] - rank[b.priority]);
-      list.append(h("h2", { class: "group" }, `${name} · ${items.length}`), ...items.map(taskCard));
-    }
+    for (const [, items] of groups) items.sort((a, b) => rank[a.priority] - rank[b.priority]);
+    taskGroups(list, groups);
     if (!groups.some(([, items]) => items.length) && !tasks.seeding) list.append(h("div", { class: "empty" }, [h("strong", {}, "Nothing due today"), "Nothing of yours is due today, overdue or urgent. Show: Open lists the rest."]));
     return list;
   }
