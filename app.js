@@ -1832,14 +1832,18 @@
     return [h("h2", { class: "group" }, "Usage"), h("div", { class: "usage-shops" }, shops.map(usageShop))];
   }
 
+  /** Whether a plan window has reset since its reading: its percent says nothing about now. */
+  const windowEnded = (bar) => Boolean(bar?.resetsAt) && Date.parse(bar.resetsAt) <= Date.now();
+
   function usageShop(w) {
     const u = w.usage;
     // A workshop offline or not updating: its bars as last heard, gray.
     const old = w.online === false || Boolean(w.stale);
     const gray = old || u.stale;
     const plan = (p, grayed) => [
-      usageBar("Weekly", p.weekly, grayed, p.weekly && !p.weekly.none && p.weekly.resetsAt ? `resets ${resetDay(p.weekly.resetsAt)}` : "", u.loading),
-      p.fiveHour !== undefined ? usageBar("5-hour", p.fiveHour, grayed, p.fiveHour?.none ? "No 5-hour limit on this plan right now" : p.fiveHour?.resetsAt ? `resets ${clockTime(p.fiveHour.resetsAt)}` : "no window open", u.loading) : null,
+      usageBar("Weekly", p.weekly, grayed, windowEnded(p.weekly) ? `reset ${resetDay(p.weekly.resetsAt)}, no reading since` : p.weekly?.resetsAt ? `resets ${resetDay(p.weekly.resetsAt)}` : "", u.loading),
+      // As on the desktop: no row for a plan without the window (none) or once it ended; one not read yet (null) keeps its empty bar.
+      p.fiveHour !== undefined && !p.fiveHour?.none && !windowEnded(p.fiveHour) ? usageBar("5-hour", p.fiveHour, grayed, p.fiveHour?.resetsAt ? `resets ${clockTime(p.fiveHour.resetsAt)}` : "no window open", u.loading) : null,
     ];
     const machine = [
       usageBar("Disk", u.disk, old || u.disk?.stale, u.disk ? `${u.disk.freeGb.toFixed(1)} GB free` : ""),
@@ -1859,13 +1863,13 @@
 
   /** One bar: percent and fill (gray when stale), the pace mark, a note; no number is an empty dashed track with "–", never 0%. */
   function usageBar(label, data, gray, note, loading = false) {
-    const known = Boolean(data) && typeof data.percent === "number";
+    const known = Boolean(data) && typeof data.percent === "number" && !windowEnded(data);
     const percent = known ? Math.max(0, Math.min(100, data.percent)) : 0;
     const level = !known || gray ? "gray" : data.level || "normal";
-    const said = data?.none ? note : !data ? (loading ? "Loading" : "Not available") : note;
+    const said = !data ? (loading ? "Loading" : "Not available") : note;
     const fill = h("div", { class: "usage-fill" });
     fill.style.setProperty("width", `${percent}%`);
-    const pace = typeof data?.pace === "number" ? h("div", { class: "usage-pace" }) : null;
+    const pace = known && typeof data.pace === "number" ? h("div", { class: "usage-pace" }) : null;
     if (pace) pace.style.setProperty("left", `${data.pace}%`);
     return h("div", { class: "usage-bar", "data-level": level, "data-empty": !known }, [
       h("div", { class: "usage-head" }, [h("span", { class: "usage-label" }, label), h("span", { class: "usage-pct" }, known ? `${percent}%` : "–")]),

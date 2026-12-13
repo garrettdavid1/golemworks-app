@@ -71,6 +71,9 @@
       const p = set.proposedDone;
       out.proposedDone = p && typeof p === "object" && line(p.evidence, 500) ? { by: line(p.by, 60) || "a golem", evidence: line(p.evidence, 500), at: when(p.at) } : null;
     }
+    // The project it is in (golemd's P-n) and who it was promised to; null takes either away.
+    if ("project" in set) out.project = typeof set.project === "string" && /^P-\d{1,6}$/.test(set.project) ? set.project : null;
+    if ("promisedTo" in set) out.promisedTo = line(set.promisedTo, 60);
     // The email a task came from, on a create or an edit; an import's source only on a create.
     if ("source" in set) {
       const source = set.source && typeof set.source === "object" ? set.source : null;
