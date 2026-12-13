@@ -1856,7 +1856,12 @@
     if (!accounts) return h("section", { class: "usage-shop", "aria-label": `${w.name} usage` }, [head, h("div", { class: "usage-bars" }, [...plan(u, gray), ...machine])]);
     return h("section", { class: "usage-shop", "aria-label": `${w.name} usage` }, [
       head,
-      ...accounts.map((a) => h("div", { class: "usage-account", role: "group", "aria-label": `${w.name} usage, ${ClaudeAccount.label(a.account)}` }, [h("div", { class: "usage-account-head" }, [h("span", {}, [w.name, " · ", ClaudeAccount.tag(h, a.account)]), a.stale && !gray ? h("span", { class: "usage-heard" }, "stale") : null]), h("div", { class: "usage-bars" }, plan(a, gray || a.stale))])),
+      ...accounts.map((a) => {
+        const whose = a.kind ? ` · ${a.kind} plan` : "";
+        const marks = [a.off ? "off" : "", a.stale && !gray ? "stale" : ""].filter(Boolean).join(", ");
+        const head = h("div", { class: "usage-account-head" }, [h("span", {}, [w.name, " · ", ClaudeAccount.tag(h, a.account), whose]), marks ? h("span", { class: "usage-heard" }, marks) : null]);
+        return h("div", { class: "usage-account", role: "group", "aria-label": `${w.name} usage, ${ClaudeAccount.label(a.account)}` }, [head, h("div", { class: "usage-bars" }, plan(a, gray || a.stale))]);
+      }),
       h("div", { class: "usage-bars usage-machine" }, machine),
     ]);
   }

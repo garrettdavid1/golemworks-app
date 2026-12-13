@@ -20,7 +20,7 @@ const ClaudeAccount = (() => {
   /** Each Claude account's plan bars from usage.accounts, at most 8 with a name; null with none (one account): the workshop's own weekly and 5-hour bars then. */
   function groups(usage) {
     if (!Array.isArray(usage?.accounts)) return null;
-    const kept = usage.accounts.slice(0, MAX_ACCOUNTS).map((a) => ({ account: name(a?.name), weekly: a?.weekly ?? null, fiveHour: a?.fiveHour, stale: a?.stale === true })).filter((a) => a.account);
+    const kept = usage.accounts.slice(0, MAX_ACCOUNTS).map((a) => ({ account: name(a?.name), kind: ["personal", "company"].includes(a?.kind) ? a.kind : null, off: a?.off === true, weekly: a?.weekly ?? null, fiveHour: a?.fiveHour, stale: a?.stale === true })).filter((a) => a.account);
     return kept.length ? kept : null;
   }
 
