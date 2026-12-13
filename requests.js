@@ -12,7 +12,7 @@
     { id: "other", label: "Other", fields: [["message", "Your message"]] },
   ];
   const MAX_FIELD = 4000;
-  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "Settings", start: "Set up your computer", report: "Report a bug" };
+  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "More", start: "Set up your computer", report: "Report a bug" };
 
   /** The form's state lives here, so a re-render keeps what was typed. api(method, path, body); rerender() redraws the page. */
   function create({ h, api, desktop = false, build = "dev", lastScreen = () => null, rerender = () => {}, operator = () => false }) {

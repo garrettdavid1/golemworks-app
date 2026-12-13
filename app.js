@@ -777,23 +777,32 @@
     badge.hidden = !needing;
     badge.textContent = String(needing);
     badge.setAttribute("aria-label", `${needing} need${needing === 1 ? "s" : ""} you`);
+    const group = DESKTOP ? null : TabGroups.groupOf(screen);
     for (const a of tabs.querySelectorAll("a")) {
-      if (a.dataset.screen === screen) a.setAttribute("aria-current", "page");
+      // A group's tab is lit as "true": its switch names the page, so a screen reader hears "current page" once.
+      if (a.dataset.screen === screen || a.dataset.screen === group) a.setAttribute("aria-current", a.dataset.screen === group ? "true" : "page");
       else a.removeAttribute("aria-current");
     }
     const page = screen === "overlords" ? SETTINGS_PAGES.find((p) => p.id === settingsPage) : null;
     const adminTab = tabs.querySelector('[data-screen="admin"]');
     if (adminTab) adminTab.hidden = !me?.operator;
-    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : DESKTOP_REPORT ? "Report a bug" : "Account") : page?.name || { admin: "Admin", fleet: "Fleet", overlords: "Settings", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", start: "Set up your computer" }[screen];
+    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : DESKTOP_REPORT ? "Report a bug" : "Account") : page?.name || (group && TabGroups.GROUPS[group].name) || { admin: "Admin", fleet: "Fleet", overlords: "More", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", start: "Set up your computer" }[screen];
     document.getElementById("back").hidden = !page;
     document.querySelector(".brand-mark").hidden = Boolean(page);
     const view = { admin: adminView, report: reportView, fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView, start: startView }[screen]();
-    main.replaceChildren(...[].concat(view));
+    main.replaceChildren(...[].concat(group ? groupSwitch(group) : [], view));
     // Cards scrolled out of view stand still, as on the desktop.
     const board = document.getElementById("board");
     if (board && hasGolems()) Golems.watchBoard(board);
     if (screen === "fleet" && feed) showFocus();
     showBanner();
+  }
+
+  /** The switch at the top of a grouped tab (public/tab-groups.js): a link to each of its screens, the one showing marked. */
+  function groupSwitch(group) {
+    const { name, screens } = TabGroups.GROUPS[group];
+    // data-tour tab-<screen>: the walkthrough and the Feature guide point at a grouped screen here, as they did at its own tab.
+    return h("nav", { class: "segments", "aria-label": name }, screens.map((s) => h("a", { href: `#${s.screen}`, "data-tour": `tab-${s.screen}`, "aria-current": s.screen === screen ? "page" : null, onclick: (e) => (e.preventDefault(), location.replace(`#${s.screen}`)) }, s.name)));
   }
 
   /** The banner while anything is unencrypted (public/encryption-guide.js): its button opens Settings at Encryption; Later hides it until the page reloads. */
@@ -3533,7 +3542,8 @@
     if (!feed) return loading();
     if (DESKTOP) return ["encryption", "overlords", "workshops", "link", "services", "device", "requests", "changelog"].flatMap(settingsPart);
     const page = SETTINGS_PAGES.find((p) => p.id === settingsPage);
-    return page ? page.parts.flatMap(settingsPart) : [settingsList()];
+    // The phone's More tab: the Settings pages under their own heading, so "Settings > Mobile" still reads true.
+    return page ? page.parts.flatMap(settingsPart) : [h("h2", { class: "group" }, "Settings"), settingsList()];
   }
 
   /** The desktop's Report a bug view: the form alone, under the page's own title. */
@@ -5381,6 +5391,15 @@
   // #inbox (an older push or bookmark) lands on Fleet; #overlords (older links, pushes, docs) opens Settings; the desktop shows only Settings.
   const screenOf = (name) => (DESKTOP ? (DESKTOP_ADMIN ? "admin" : DESKTOP_REPORT ? "report" : "overlords") : name === "settings" ? "overlords" : name === "admin" ? (me?.operator ? "admin" : "fleet") : ["overlords", "artifacts", "tasks", "waiting", "start"].includes(name) ? name : "fleet");
 
+  /** This browser's localStorage, or null where reading it throws (storage blocked). */
+  function storage() {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  }
+
   function route() {
     stopReading();
     const hash = location.hash.replace(/^#/, "");
@@ -5389,7 +5408,11 @@
     const fromList = screen === "overlords" && !settingsPage;
     const was = settingsPage;
     if (screen !== "overlords") lastScreen = screen;
-    screen = screenOf(name);
+    // #work opens the Work screen this phone showed last (public/tab-groups.js); #waiting and #tasks open theirs and become it.
+    screen = screenOf(DESKTOP ? name : TabGroups.resolve(name, storage()));
+    if (!DESKTOP) TabGroups.remember(screen, storage());
+    // The entry says the screen shown, so Back to it never opens whichever Work screen was shown since.
+    if (!DESKTOP && screen !== name && Object.hasOwn(TabGroups.GROUPS, name)) history.replaceState(history.state, "", `#${screen}${hash.slice(path.length)}`);
     settingsPage = !DESKTOP && screen === "overlords" && SETTINGS_PAGES.some((p) => p.id === sub) ? sub : "";
     // Marked on the entry itself the first time it shows, so a reload or a later return never changes what is behind it.
     if (settingsPage && !history.state) history.replaceState({ underList: fromList }, "");

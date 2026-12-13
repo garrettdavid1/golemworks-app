@@ -7,7 +7,7 @@
     { key: "golems", screen: "#fleet", target: null, text: "Golems are AI agents that do work for you. The Overlord hands them the work." },
     { key: "fleet", screen: "#fleet", target: "tab-fleet", text: "Fleet shows every golem on your computers and what each one is doing." },
     { key: "overlord", screen: "#fleet", target: "overlord", needs: ["overlord"], text: "The Overlord runs the other golems. Tell it what you want done." },
-    { key: "waiting", screen: "#waiting", target: "tab-waiting", text: "Waiting holds questions and approvals from golems, most urgent first." },
+    { key: "waiting", screen: "#waiting", target: "tab-waiting", text: "Work's Waiting on you holds questions and approvals from golems, most urgent first." },
     { key: "tasks", screen: "#tasks", target: "tab-tasks", text: "Tasks is your to-do list, shared with the Overlord." },
     { key: "chat", screen: "#fleet", chat: true, target: "chat", needs: ["overlord"], text: "This is the Overlord's Chat. Ask for anything here in plain words." },
     { key: "send", screen: "#fleet", chat: true, target: "chat-send", needs: ["overlord"], text: "Send puts your message in front of the Overlord." },
@@ -30,6 +30,8 @@
     { key: "week", label: "Plan my week", text: "Look at my calendar and my tasks and plan my week: what to do each day, what can wait, and what a golem can take off my plate." },
     { key: "own", label: "Write my own", text: "" },
   ];
+  // public/tab-groups.js: a page-wide const in the app, a module under node's tests.
+  const groups = typeof TabGroups !== "undefined" ? TabGroups : require("./tab-groups");
   const SEEN_KEY = "golemworks-tour-seen";
   const START_HERE_KEY = "golemworks-start-here-used";
   const WAIT_TICKS = 25;
@@ -242,11 +244,14 @@
   /** The taps from the screen now to screen ("#settings/<page>" goes through the Settings list) with the Overlord's Chat open or shut: each the control to point at and what it opens. */
   function hops(screen, chat, now = { hash: location.hash || "#fleet", chat: Boolean(ctx.chatOpen?.()) }) {
     const route = [];
-    const tab = (hash) => ({ at: `[data-tour="tab-${hash === "#settings" ? "settings" : hash.slice(1)}"]`, act: () => ctx.go(hash) });
+    const tab = (hash) => ({ at: `[data-tour="tab-${hash === "#settings" ? "more" : hash.slice(1)}"]`, act: () => ctx.go(hash) });
     if (now.chat && !chat) route.push({ at: "#sheet .sheet-x", act: () => ctx.closeChat?.() });
     if (screen && now.hash !== screen) {
       const page = /^#settings\/([a-z]+)$/.exec(screen)?.[1];
-      if (!page) route.push(tab(screen));
+      const group = groups.groupOf(screen.slice(1));
+      // A grouped screen: its group's tab, which goes straight to it, or only its switch when the group already shows.
+      if (group && groups.groupOf(now.hash.slice(1)) !== group) route.push({ at: `[data-tour="tab-${group}"]`, act: () => ctx.go(screen) });
+      else if (!page) route.push(tab(screen));
       else {
         if (now.hash !== "#settings") route.push(tab("#settings"));
         route.push({ at: `[data-tour="settings-${page}"]`, act: () => ctx.go(screen) });
