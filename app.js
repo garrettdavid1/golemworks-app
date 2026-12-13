@@ -2336,12 +2336,13 @@
   const noticeNode = (b) =>
     h("div", { class: "chat-notice", "data-state": b.state, "data-event": b.event }, [h("span", { class: "chat-notice-icon", "aria-hidden": "true" }), h("span", { class: "chat-notice-label" }, b.label), h("time", { datetime: b.at }, clockTime(b.at))]);
 
-  const ASK_STATE = { open: "Waiting for your answer", answered: "Answered", dismissed: "Not answered" };
+  const ASK_STATE = { open: "Waiting for your answer", answered: "Answered", dismissed: "Not answered", aside: "Set aside as {label}", later: "Answered later ({label})" };
 
-  /** A question asked of him, as the desktop's Chat draws it: its options (the recommended one marked), then the pick and notes, or Waiting while open. */
-  function askNode(b, name = "the golem") {
+  /** A question asked of him, as the desktop's Chat draws it: its options (the recommended one marked), then the pick and notes, or Waiting while open. onReply opens the card's thread, when it has one. */
+  function askNode(b, name = "the golem", onReply = null) {
+    const stateWords = (ASK_STATE[b.state] || "").replace("{label}", b.label || "");
     return h("div", { class: "bubble ask", "data-state": b.state, "data-seq": Number.isInteger(b.seq) ? String(b.seq) : null }, [
-      h("div", { class: "chat-ask-head" }, [h("span", { class: "chat-ask-tag" }, "Question"), h("span", { class: "chat-ask-state", "data-state": b.state }, ASK_STATE[b.state]), h("time", { datetime: b.at }, clockTime(b.at))]),
+      h("div", { class: "chat-ask-head" }, [h("span", { class: "chat-ask-tag" }, "Question"), h("span", { class: "chat-ask-state", "data-state": b.state }, stateWords), h("time", { datetime: b.at }, clockTime(b.at))]),
       readControls(`asked:${b.id || b.at}`, Speech.asked(b.questions), name, "question"),
       ...b.questions.map((q) => {
         const options = Array.isArray(q.options) ? q.options : [];
@@ -2363,6 +2364,7 @@
           q.notes ? h("div", { class: "chat-ask-notes" }, [h("b", {}, "Your notes:"), " ", ...linked(q.notes)]) : null,
         ]);
       }),
+      onReply && b.replies ? repliesRow(b, onReply) : null,
     ]);
   }
 
@@ -2420,7 +2422,7 @@
   /** onReply(seq): opens a message's thread; null inside a thread, or for a golemd that keeps none. onAck: acker(g), the same. onUnread(seq): Mark unread, in a thread only. */
   function bubbleNode(b, name, replied = new Set(), voiceFrom = null, onReply = null, onAck = null, onUnread = null) {
     if (b.kind === "notice") return noticeNode(b);
-    if (b.kind === "ask") return askNode(b, name);
+    if (b.kind === "ask") return askNode(b, name, onReply);
     const meta = [h("time", { datetime: b.at }, clockTime(b.at))];
     if (b.side === "me") {
       if (b.from === "desktop") meta.unshift(h("span", {}, "Desktop"));

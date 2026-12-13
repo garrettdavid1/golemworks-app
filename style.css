@@ -575,7 +575,7 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble.ask[data-state="open"] { border-style: dashed; }
 .chat-ask-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 0.75rem; color: var(--muted); }
 .chat-ask-tag { font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ask); }
-.chat-ask-state[data-state="open"] { color: var(--ask); font-weight: 700; }
+.chat-ask-state[data-state="open"], .chat-ask-state[data-state="aside"] { color: var(--ask); font-weight: 700; }
 .chat-ask-head time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .chat-ask-question + .chat-ask-question { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--ask) 30%, var(--panel)); }
 .chat-ask-header { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }

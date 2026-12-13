@@ -41,6 +41,14 @@
 
   const words = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
   const count = (files) => (Array.isArray(files) ? files.length : 0);
+
+  /** A question card's state. aside is checked before dismissed: golemd marks a set-aside card dismissed too, for a Mobile that does not know aside. */
+  function askState({ open, aside, later, dismissed }) {
+    if (open) return "open";
+    if (aside) return later ? "later" : "aside";
+    return dismissed ? "dismissed" : "answered";
+  }
+
   // golemd saves a file under its own safe name, so a copy matches on the words and how many files.
   const key = (text, files) => `${words(text)}|${count(files)}`;
 
@@ -121,7 +129,10 @@
         if (!count(entry.questions)) continue;
         const label = dayOf(entry.at);
         if (label !== day) (out.push({ day: label }), (day = label));
-        out.push({ side: "center", kind: "ask", seq: entry.seq, at: entry.at, id: entry.id, questions: entry.questions, state: entry.open ? "open" : entry.dismissed ? "dismissed" : "answered", first: true, last: true });
+        const card = { side: "center", kind: "ask", seq: entry.seq, at: entry.at, id: entry.id, questions: entry.questions, state: askState(entry), first: true, last: true };
+        if (entry.aside) card.label = String(entry.aside);
+        if (entry.replies?.count) card.replies = entry.replies;
+        out.push(card);
         prev = null;
         continue;
       }
