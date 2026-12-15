@@ -15,17 +15,26 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Golemworks" />
-  <meta name="golemworks-build" content="4ac7d2daceb4270b5a93dd3f61213c4d51e145bf" />
+  <meta name="golemworks-build" content="269778c51889a2c035bc03e65a3ea4d19ac91dda" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
   <link rel="stylesheet" href="/vendor/golemworks/golem-art/golem-art.css" integrity="sha384-64Uh0UYnV8BpfgNXRTqHGofxVbGXR6Po5KrENeiGNqVrVoTd5r1S1PWIbYRO70lF" />
-  <link rel="stylesheet" href="/style.css" integrity="sha384-crb8NblxzA1sGcvN9ddl2sW9Ya65vh1YF2gY7CYnFHmRQlr0L0DsrhUWMKaFGo+/" />
+  <link rel="stylesheet" href="/style.css" integrity="sha384-GwFTGcAtam8XI8825TiaHo/qPNlPboe4IaQzk6sElkoVj+54tVs7RgXGnylUM9D8" />
   <link rel="stylesheet" href="/vendor/golemworks/golems.css" integrity="sha384-oTP6Q4etdxyW/XV95UfUOij+XowAAYjmKkxG4ZoEIa5gSXV3HFqkIV10YNYvWvFd" />
-  <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-qT/BbQqF0Zd9hgDpdS7k41AjaX690Djb0LI5L0cqjh/oVvsmMj9cjlh0g40VoUES" />
+  <link rel="stylesheet" href="/golems-phone.css" integrity="sha384-bmb9QTGHd5J5I0fx4TbyJ1ni6JKkibgRIL/0/g8o0Sxt3UEnEajqka8plrUUSXw9" />
   <script src="/theme.js" integrity="sha384-X/QnpOWmY6S4bsu5JOZdywjOxXmooWwLzBNav/qhwsXIiucCaWmmx+Whd4M0/f9s"></script>
 </head>
 <body>
+  <div id="splash" class="splash" aria-busy="true">
+    <span class="splash-crystal" aria-hidden="true"></span>
+    <span class="splash-loading" role="status">Loading Golemworks</span>
+    <div class="splash-message" hidden>
+      <h2 class="splash-title" id="splash-title"></h2>
+      <p class="splash-detail" id="splash-detail"></p>
+      <button class="splash-again primary" type="button" aria-describedby="splash-title splash-detail">Try again</button>
+    </div>
+  </div>
   <div id="app">
     <header class="top">
       <button id="back" class="back" type="button" aria-label="Back to More" hidden>‹</button>
@@ -45,6 +54,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <div id="sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
   </div>
+  <script src="/splash.js" integrity="sha384-qo7JsOe4Q7gqSP/Q60pSsiTOYkRf83TkpnSCiVyEbehXRXb+jjIBX6OMwJBszi4m"></script>
   <script src="/vendor/simplewebauthn.js" integrity="sha384-06g944bCm8L/wG3i0Q8PdB8jccE4GdpHdNCa1tJY8eMqoP3GIHGJdL6B5lD5OMGD"></script>
   <script src="/vendor/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA"></script>
   <script src="/signup-qr.js" integrity="sha384-bKdMVAcKaLMymwhBTIkVmSDUBJQ6Y+sXQmamoepmcGvPzVPyu0kHvuv5Efcuc1II"></script>
@@ -55,7 +65,7 @@
   <script src="/frame.js" integrity="sha384-ouqYHl79CI7xyOjCD+Nl04tijSa5g1Nd42aRuWxrTVF6iXzYXOVD6Vh9Laq4MPd/"></script>
   <script src="/sheet-drag.js" integrity="sha384-RaFS8UBK5Jh4PuUVDkZ1iWZlsoQOMcIIJhT1wD2W9rWnYE2IaWNrGUQ17RReTMlW"></script>
   <script src="/needs.js" integrity="sha384-UkfF+eFoYqy219hQ1oCi9JJce0iDlAmE6sFp85uUI2uoHWPJ6QPMctJFQRwbDUBK"></script>
-  <script src="/tab-groups.js" integrity="sha384-iJCL0CY79kd5SR3D0aNIwZVjaL1QmGg56AXtoiuWJd1bGoE98ZaOA+DsPsmnejA9"></script>
+  <script src="/tab-groups.js" integrity="sha384-FbY9dCjjlO0JzHM1HjROiHI0GasPiDf4gCMPwJQsmpyexZ2IFFKjypExBAiP6UGs"></script>
   <script src="/claude-account.js" integrity="sha384-PvuZqsEaGGbX+arwqN+tNERmTTUTgONYl2cE+NZMwpxBc80PWLeUEQhZWe7OnQO+"></script>
   <script src="/speech.js" integrity="sha384-P6jX7O5hQh601N6088A/xa39Zu8oWooTh0/XxrBKgeuNMulCSxjOHjMtPF+B5jRQ"></script>
   <script src="/thread.js" integrity="sha384-zTWii4bF5hKIJGm8AoPB6aIUKMq4kNCJEZiEIAPGJ29t81f3aTNQFTiH3I6ZLwm9"></script>
@@ -74,23 +84,25 @@
   <script src="/vendor/e2e/e2e.js" integrity="sha384-TX/FDvPEGo5M++G8cikx8k0GA7nS8FQUewzBA22pNVAZwHWyuPpPcYNF1svLlcJh"></script>
   <script src="/task-merge.js" integrity="sha384-2dIlN+GW22MNfU5nNr4LnsoRGYmjjjC861dg+RuC08wTAz1vp7kG2qbMhFrMqGt8"></script>
   <script src="/task-reader.js" integrity="sha384-3zuCttYltEbXwaGppIypmIHhzKEpTQT1LsLxVgBoPh6IbYAV+r4dtzVJ9SWZUpLt"></script>
-  <script src="/sealed.js" integrity="sha384-V7ByX7Ot1JQTeQm7tAiCmnLViJoYW8+4Fgd0jkugizTCJn/HXsMXVBcmpfX2GDVa"></script>
+  <script src="/sealed.js" integrity="sha384-aWGLYOEXW9PgXw82uobwj53RVsZDoNlaFsn8Ol4kWy0Hu+pF5eJHojebpz47EmW0"></script>
   <script src="/enroll.js" integrity="sha384-Bs9CJlbqM3fqHLfo1n1UidyrM8kMduNkNHtkhx0q69DQbUOzxLr5WMpSUcaWUD8W"></script>
   <script src="/encryption-guide.js" integrity="sha384-OAXJ3I3nmRKeu222CH6jtDwztt5zv2kXZoxtlVgvDKsN4V2HNWi2fClsFwW2ImpL"></script>
   <script src="/license-notice.js" integrity="sha384-m8AKspKmd5f6ax9ZM/oVlHHjkU5tLQ7lLnZb9mibMkeh+By3am9ao4XX/Sicz0mx"></script>
-  <script src="/acts.js" integrity="sha384-J6sSPENtn/wNlUPoVni/Kfii1BWkmm1QRqCPWbjNWat9rbB/vg4DvAyqRoKoZ9d4"></script>
-  <script src="/invites.js" integrity="sha384-rsvN3nBWqXJ/DcL8MocshJim7UJvt+cyT5Q7xSzF3tr7num5RWAYFF94apqPlDQ1"></script>
+  <script src="/acts.js" integrity="sha384-QGl3FKYlXtZrGa8ysQwrYVJ20bdO11E7aXkQ+PMUSGKwP6PsStzXOysf0WJx36LQ"></script>
+  <script src="/invites.js" integrity="sha384-onHTzL523AnqtNJ5cKsDDplgdKuUo0IFVnGY2hyfiJ+o6mKSM4X5S68YNS+lw76X"></script>
   <script src="/requests.js" integrity="sha384-V7BtVPBRQzPJjh9UPf72B84nBDnP2yBJBs5DiYlMlSxvKFa12KdbMYefWa9XDEQv"></script>
   <script src="/handoff.js" integrity="sha384-OFNYBp2CyhoPcS1qwYfpBdOvo92Y8dxhp6vj861pKcrBT2xnYEt6AZ3OnmiK0HFL"></script>
   <script src="/artifact-search.js" integrity="sha384-0wXSPKbkHeNr3jd6SvmJtZsuN+HUznK7UGRvmc7itsb59Q63A0Tb03BL+dY2qGOL"></script>
   <script src="/artifact-list.js" integrity="sha384-SlR79dloc8xtM7f/iXN47+MB5pa0Olxc9Q1+7QjCD+jV19cfEfvG9Fn2ZEvcMsvO"></script>
   <script src="/pager.js" integrity="sha384-qlKU6XWL6oGoh/mmBUwNlEDqmAeQFxi7acUuwwsU3dxIPIgdx2MNhwQJNVtnCF7K"></script>
+  <script src="/projects-list.js" integrity="sha384-azG+kPxg/s2Dbr6FBX6kH/kUIGRwFNjd8QBd12lU7bAh/bzWmbL2rRB/EP9h9kX7"></script>
+  <script src="/stats-view.js" integrity="sha384-fPAR9tVf5+KCTIGW3ouK3WRCRUj5kodlw0GbgGNMI8bUy4w+pmaA8PUhrw8vi/Bz"></script>
   <script src="/vendor/markdown-it.js" integrity="sha384-ARStLecQmtLYjBgfD3+w+irhiSoLTnFk/ne6c0gRWQKQtC9791ZLMQ9D3OaBISt3"></script>
   <script src="/vendor/purify.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc"></script>
   <script src="/tour.js" integrity="sha384-PK4QR3RlzwYJLRpZXorsn/f8bdbD7Whj3lJTgP1aoTLxGepJRz7D0yRCiv+k3UMG"></script>
-  <script src="/features.js" integrity="sha384-Idteb8/8Va2IGzToyhXT643CxW4pSSWAEdyUX1+08W1jrnZnQpsjEvNm//YKTV8z"></script>
+  <script src="/features.js" integrity="sha384-GNcWyjOgS/jJhvYGBakzX3XyhB9ABSRZ6p0/juELyij7ZWA1Va+iwxBPEeHrL3eC"></script>
   <script src="/get-started.js" integrity="sha384-19u0X4pJaImgDeXfcH4I3cejWp3dwIRNqpMovyVOOCkjvD4/b8pNtPR5JbMSiI/A"></script>
   <script src="/app-build.js" integrity="sha384-eel+LpOmiFYY7kS8pdNhuLeQESbuBrPzkjmbsdRLAC7GnEzAAoWqgWYcfyECnVEC"></script>
-  <script src="/app.js" integrity="sha384-rUqhkTIbM34/7cthm3DIhHFCt9K/EUrF12FSwOcpSgSYrE/iv6Tlh98NcfDN68fm"></script>
+  <script src="/app.js" integrity="sha384-cnnpEPtVuLj4cYLw2W4Hpd3LiFBMsSEw0KEtpTJQYv5N9BTlQJwDfc072mtDrlc/"></script>
 </body>
 </html>

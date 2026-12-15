@@ -29,7 +29,18 @@
 @keyframes shard-glow { 50% { opacity: 0.45; filter: drop-shadow(0 0 10px var(--accent)); } }
 .panel.with-corner { position: relative; }
 .panel.with-corner::after { content: ""; position: absolute; right: 8px; bottom: -4px; width: 46px; height: 38px; background: url("/vendor/golemworks/art/rock-corner.webp") right bottom / contain no-repeat; pointer-events: none; opacity: 0.9; }
-@media (prefers-reduced-motion: reduce) { .loading-shard { animation: none; } }
+/* The splash (public/splash.js): the loading crystal alone on the app background from the first paint, over the header too; a failure shows its message in the crystal's place. */
+.splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: var(--bg); text-align: center; transition: opacity 0.25s ease; }
+.splash.leaving { opacity: 0; pointer-events: none; }
+.splash-crystal { display: block; width: 48px; height: 80px; background: url("/vendor/golemworks/art/crystal-shard.webp") center / contain no-repeat; animation: shard-glow 1.6s ease-in-out infinite; }
+.splash.failed .splash-crystal { animation: none; opacity: 0.45; }
+.splash-message { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 320px; }
+.splash-message[hidden] { display: none; }
+.splash.failed .splash-loading { display: none; }
+.splash-loading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.splash-title { margin: 0; font-family: var(--display); font-size: 1.375rem; }
+.splash-detail { margin: 0 0 6px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .loading-shard, .splash-crystal { animation: none; } .splash { transition: none; } }
 body.motion-hold .loading-shard { animation-play-state: paused; }
 
 /* The desktop's Merged today cluster on the Orchestrator's card: the hub has no merge data, so the phone leaves it out. */

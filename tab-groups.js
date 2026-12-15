@@ -2,9 +2,9 @@
 "use strict";
 
 const TabGroups = (() => {
-  // A group's tab links to #<key>, which opens the screen it last showed; the first screen until another has shown. Projects joins Work as a segment.
+  // A group's tab links to #<key>, which opens the screen it last showed; the first screen until another has shown.
   const GROUPS = {
-    work: { name: "Work", screens: [{ screen: "waiting", name: "Waiting on you" }, { screen: "tasks", name: "Tasks" }] },
+    work: { name: "Work", screens: [{ screen: "waiting", name: "Waiting on you" }, { screen: "tasks", name: "Tasks" }, { screen: "projects", name: "Projects" }] },
   };
   const KEY = (group) => `gwh-tab-${group}`;
 

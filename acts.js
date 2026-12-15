@@ -106,6 +106,14 @@
     return Boolean(w && w.holdsKey === false && !w.sealed);
   }
 
+  /** The Projects list's drag ({ key, from, to }) or arrow ({ key, from, by }), sealed as kind project-priority under an id of its own; from is the place Mobile showed. There is no plain one. */
+  function projectMove(acts, workshopId, { key, from, to = null, by = null }) {
+    const place = to !== null;
+    if (typeof key !== "string" || !Number.isSafeInteger(from) || from < 1 || place === (by !== null) || (place && !(Number.isSafeInteger(to) && to >= 1)) || (!place && by !== 1 && by !== -1)) throw new Error("a project moves to a place or one step up or down");
+    const id = acts.uuid();
+    return { id, sealed: acts.seal(workshopId, "project-priority", id, place ? { key, from, to } : { key, from, by }) };
+  }
+
   function memoryMemo() {
     const map = new Map();
     return { get: (k) => map.get(k) ?? null, set: (k, v) => map.set(k, v) };
@@ -130,5 +138,5 @@
     };
   }
 
-  return { create, openThread, localMemo, plainFor };
+  return { create, openThread, localMemo, plainFor, projectMove };
 });

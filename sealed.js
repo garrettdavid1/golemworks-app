@@ -227,6 +227,34 @@
       }
     }
 
+    /** A workshop's open projects ({ open, projects }, first priority first) from its sealed projects record; null when none came, { problem } when it does not open here. Rows that are not projects are dropped. */
+    async function projects(accountId, workshopId, got) {
+      if (!got?.sealed) return null;
+      let body = null;
+      try {
+        body = open(await keys(), accountId, workshopId, "projects", "current", got.sealed);
+      } catch (error) {
+        return { problem: error.code === "no-key" ? "this device isn't approved yet: approve it from another device" : error.code === "rolled-back" ? "the hub served an older copy of the list" : "the list did not open here (changed, moved or under another key)" };
+      }
+      const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
+      const text = (s) => (typeof s === "string" ? s : null);
+      const rows = (Array.isArray(body?.projects) ? body.projects : [])
+        .filter((p) => p && typeof p === "object" && typeof p.key === "string" && typeof p.name === "string" && Number.isSafeInteger(p.priority) && p.priority >= 1)
+        .map((p) => ({ key: p.key, name: p.name, workspace: text(p.workspace) || "General", state: text(p.state), priority: p.priority, met: count(p.met), of: count(p.of), due: typeof p.due === "string" && /^\d{4}-\d{2}-\d{2}/.test(p.due) ? p.due.slice(0, 10) : null, late: count(p.late), needsYou: count(p.needsYou), running: count(p.running), ...(p.namesOnly === true ? { namesOnly: true } : { next: text(p.next) }) }))
+        .sort((a, b) => a.priority - b.priority);
+      return { open: rows.length, projects: rows };
+    }
+
+    /** A workshop's Stats (Admin > Stats, the operator's) from its sealed stats record, as the body golemd sealed ({ v, since, measures, ... }: public/stats-view.js expand reads it); null when none came, { problem } when it does not open here. */
+    async function stats(accountId, workshopId, got) {
+      if (!got?.sealed) return null;
+      try {
+        return { body: open(await keys(), accountId, workshopId, "stats", "current", got.sealed), at: typeof got.at === "string" ? got.at : null };
+      } catch (error) {
+        return { problem: error.code === "no-key" ? "this device isn't approved yet: approve it from another device" : error.code === "rolled-back" ? "the hub served an older copy of Stats" : "Stats did not open here (changed, moved or under another key)" };
+      }
+    }
+
     /** The Artifacts page with each sealed workshop's list opened; one that does not open shows none. */
     async function artifacts(view) {
       if (!view?.workshops?.some((w) => w.sealed || wasSealed(w.id))) return view;
@@ -296,7 +324,7 @@
       return { ...view, ...sections(items) };
     }
 
-    return { feed, history, quiet, commands, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
+    return { feed, history, quiet, commands, projects, stats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
   }
 
   return { create, sections, fromTasks, withTasks };

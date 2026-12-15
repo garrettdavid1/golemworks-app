@@ -32,7 +32,7 @@
 
   const day = (iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 
-  /** GET /api/operator as Accounts shows it, each account named by its link or Name it; acts null (no key): rows read Account N. */
+  /** GET /api/operator as Accounts shows it, each account named by its link or Name it, else by its buyer; acts null (no key) and no buyer: rows read Account N. */
   function view(operator, acts) {
     const links = operator?.signups || [];
     const byId = new Map(links.map((l) => [l.id, l]));
@@ -45,10 +45,12 @@
         link,
         name: label?.name || null,
         note: label?.note || "",
+        // Who bought it, from its order (on a phone only): the title until the operator names it.
+        buyer: label || sealed ? null : row.buyerName || row.email || null,
         // A name the hub holds but this device cannot open (no key, or another key).
         unopened: sealed && !label,
-        title: label?.name || `Account ${row.account}${row.yours ? " (yours)" : ""}`,
-        joined: row.createdAt ? `joined ${day(row.createdAt)}${link ? "" : row.yours ? "" : ", before links had names"}` : "made before accounts",
+        title: label?.name || (sealed ? null : row.buyerName || row.email) || `Account ${row.account}${row.yours ? " (yours)" : ""}`,
+        joined: row.createdAt ? `joined ${day(row.createdAt)}${link || row.yours ? "" : row.bought ? ", bought" : ", before links had names"}` : "made before accounts",
         // No name opens here (none given, or sealed with a key this device lacks, as after Reset encryption): Name it sets one.
         nameable: !row.yours && !label,
       };
