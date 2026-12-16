@@ -101,7 +101,8 @@
     const opId = typeof raw.opId === "string" && raw.opId.length <= 80 ? raw.opId : null;
     const taskId = typeof raw.taskId === "string" && /^[\w-]{1,80}$/.test(raw.taskId) ? raw.taskId : null;
     if (!opId || !taskId) return null;
-    const op = { opId, taskId, at: when(raw.at), by: line(raw.by, 80) || "a workshop", operator: raw.operator === true, seed: raw.seed === true };
+    // arrival: a create marked by its writer (an updated golemd or Mobile) to take its key in the order the hub received it; a create without it was made before that mark existed.
+    const op = { opId, taskId, at: when(raw.at), by: line(raw.by, 80) || "a workshop", operator: raw.operator === true, seed: raw.seed === true, arrival: raw.arrival === true };
     if (raw.create) {
       op.create = cleanFields(raw.create, { create: true });
       if (!op.create.title) return null;
@@ -110,17 +111,23 @@
     return op;
   }
 
-  /** Same rules as golemd's applyOp: a resent create is a no-op, a taken key moves on, a golem never closes the operator's task. */
-  function applyOp(tasks, op, now) {
+  /** The key a create takes among these tasks: its own, unless missing, taken or a T key made here (that one is kept as an alias); else the next free G key. */
+  function placeKey(tasks, create) {
+    const keys = new Set([...tasks.values()].map((t) => t.key));
+    let key = create.key;
+    const aliases = Array.isArray(create.aliases) ? [...create.aliases] : [];
+    // A create from before G keys keeps its T key as an alias and takes a G key here, in merge order, so every reader agrees.
+    if (madeAsT(create)) aliases.push(key);
+    if (!key || !KEY.test(key) || keys.has(key) || madeAsT(create)) key = nextKey(tasks);
+    return { key, aliases };
+  }
+
+  /** Same rules as the hub's src/tasks.js (golemd applies with this one); placed: the create's { key, aliases } when the merge settled it first. A resent create is a no-op, a taken key moves on, a golem never closes the operator's task. */
+  function applyOp(tasks, op, now, placed = null) {
     const at = op.at || now;
     if (op.create) {
       if (tasks.has(op.taskId)) return null;
-      const keys = new Set([...tasks.values()].map((t) => t.key));
-      let key = op.create.key;
-      const aliases = Array.isArray(op.create.aliases) ? [...op.create.aliases] : [];
-      // A create from before G keys keeps its T key as an alias and takes a G key here, in merge order, so every reader agrees.
-      if (madeAsT(op.create)) aliases.push(key);
-      if (!key || !KEY.test(key) || keys.has(key) || madeAsT(op.create)) key = nextKey(tasks);
+      const { key, aliases } = placed || placeKey(tasks, op.create);
       const task = { status: "todo", priority: "normal", assignee: OPERATOR, notes: null, workspace: null, area: null, due: null, waitingOn: null, golem: null, proposedDone: null, source: null, ...op.create, id: op.taskId, key, createdBy: op.create.createdBy || op.by, createdAt: op.create.createdAt || at, updatedAt: at };
       if (aliases.length) task.aliases = [...new Set(aliases)];
       else delete task.aliases;
@@ -144,6 +151,43 @@
       if (op.set.status !== "waiting" && !("waitingOn" in op.set)) task.waitingOn = null;
     }
     return task;
+  }
+
+  /** A sort comparator: compares two ops by the first value that differs between them, in the order the values are given; equal when none differs. */
+  const order =
+    (...values) =>
+    (a, b) => {
+      for (const value of values) {
+        const x = value(a);
+        const y = value(b);
+        if (x !== y) return x < y ? -1 : 1;
+      }
+      return 0;
+    };
+  const byOpId = (op) => op.opId;
+
+  /** { key, aliases } by taskId for creates placed one by one in this order over the tasks held. */
+  function placeAll(tasks, creates) {
+    const held = new Map([...tasks].map(([id, t]) => [id, { key: t.key, aliases: t.aliases }]));
+    const out = new Map();
+    for (const op of creates) {
+      if (held.has(op.taskId)) continue;
+      const placed = placeKey(held, op.create);
+      held.set(op.taskId, placed);
+      out.set(op.taskId, placed);
+    }
+    return out;
+  }
+
+  /**
+   * Each new task's { key, aliases } by taskId. Creates without the arrival mark come first, in sealed-time order as
+   * before G-1378, so updating moves none of their keys. Marked creates follow in the order the hub received them (its
+   * rev; one with no rev goes last). A key confirmed to its writer then never moves to a create that reaches the hub later.
+   */
+  function keysByArrival(tasks, creates, revs) {
+    // No rev: the op did not come from the hub's book, so it goes after every op that did.
+    const rev = (op) => (revs.has(op.opId) ? revs.get(op.opId) : Infinity);
+    return placeAll(tasks, [...creates.filter((op) => !op.arrival), ...creates.filter((op) => op.arrival).sort(order(rev, byOpId))]);
   }
 
   /** The whole snapshot (all its parts or none), then the ops it does not cover in sealed-time order, each opId once; open(kind, id, record) gives a body or null/throws. Rev: the opened snapshot's (-1 for none); newestAt: the newest sealed op time. */
@@ -181,6 +225,7 @@
     }
     const floor = snapshot ? snapshot.rev : -Infinity;
     const ready = [];
+    const revs = new Map(); // op id -> the hub's rev for it, the order the hub received it in
     for (const o of Array.isArray(sealed?.ops) ? sealed.ops : []) {
       if (!o || typeof o !== "object" || Number(o.rev) <= floor) continue; // the snapshot already holds one at or below its rev
       const body = typeof o.opId === "string" ? opened("task-op", o.opId, o.record) : null;
@@ -190,10 +235,31 @@
         continue;
       }
       const op = cleanOp(body);
-      if (op) ready.push(op);
+      if (op) {
+        ready.push(op);
+        if (Number.isInteger(o.rev) && !(revs.get(op.opId) <= o.rev)) revs.set(op.opId, o.rev);
+      }
     }
     // The sealed time, then the op id: the hub's outer rev never decides the order.
-    ready.sort((a, b) => ((a.at || "") < (b.at || "") ? -1 : (a.at || "") > (b.at || "") ? 1 : a.opId < b.opId ? -1 : a.opId > b.opId ? 1 : 0));
+    ready.sort(order((op) => op.at || "", byOpId));
+    // With no marked create, keyed stays empty and every create takes its key in the loop below, as before G-1378.
+    let keyed = new Map();
+    let reordered = false;
+    if (ready.some((op) => op.create && op.arrival)) {
+      // One create per new task, the one the loop below applies: its first by sealed time. A create the snapshot covers is skipped.
+      const creates = [];
+      const made = new Set();
+      for (const op of ready) {
+        if (!op.create || seen.has(op.opId) || made.has(op.taskId)) continue;
+        made.add(op.taskId);
+        creates.push(op);
+      }
+      keyed = keysByArrival(tasks, creates, revs);
+      // A reader from before G-1378 places every create in sealed-time order. Where that gives another key, golemd compacts
+      // (hub-link.js), and every reader takes the snapshot's keys as they are.
+      const clock = placeAll(tasks, creates);
+      reordered = [...keyed].some(([id, placed]) => clock.get(id).key !== placed.key);
+    }
     let newestAt = null;
     const listed = new Set();
     for (const op of ready) {
@@ -201,10 +267,10 @@
       listed.add(op.opId);
       if (seen.has(op.opId)) continue;
       seen.add(op.opId);
-      applyOp(tasks, op, now);
+      applyOp(tasks, op, now, (op.create && keyed.get(op.taskId)) || null);
     }
-    // opIds: every op opened after the snapshot, in sealed order; covered: the ones the snapshot says it holds.
-    return { tasks: [...tasks.values()], skipped, rev, newestAt, opIds: [...listed], covered };
+    // opIds: every op opened after the snapshot, in sealed order; covered: the ones the snapshot says it holds; reordered: a key here differs from sealed-time order's.
+    return { tasks: [...tasks.values()], skipped, rev, newestAt, opIds: [...listed], covered, reordered };
   }
 
   /** Rollback guard: prev is the last kept mark ({ rev, at, epoch, opIds }) or null; returns the next mark, or null when the served book is older than one already merged. */

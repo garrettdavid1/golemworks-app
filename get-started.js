@@ -111,7 +111,7 @@
       h("ol", { class: "panel start-list" }, [
         item(h, "On the computer, open this address in a browser", h("span", { class: "start-address" }, ctx.address)),
         item(h, "Press \"Sign in with passkey\"", "Choose to use a phone or tablet when the browser asks. It shows a QR code."),
-        item(h, "Scan the QR code with this phone's camera", "Confirm on the phone, with Face ID on an iPhone. Bluetooth must be on, on the phone and the computer.", "If the computer offers your passkey without a QR code (iCloud Keychain on the same Apple Account), just choose it."),
+        item(h, "Scan the QR code with this phone's camera", "Confirm on the phone the way it asks: Face ID, a fingerprint, or your password manager. Bluetooth must be on, on the phone and the computer.", "If the computer offers your passkey without a QR code (iCloud Keychain on the same Apple Account), just choose it."),
         item(h, "This walkthrough opens on the computer", "With the install command and a Copy button."),
       ]),
       h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: ctx.install.showHere }, "Show the command on this phone instead")]),

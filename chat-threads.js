@@ -3,8 +3,6 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.ChatThreads = factory();
 })(typeof self !== "undefined" ? self : this, () => {
-  // A thread's replies count as seen once it has shown this long, as the desktop's do.
-  const SEEN_AFTER_MS = 1500;
   // What a thumbs-up says in the message's thread, as golemd types it.
   const ACK_WORDS = "Acknowledged";
 
@@ -61,8 +59,17 @@
   /** Threads with replies not seen yet: the Threads button's count. */
   const unread = (view) => (!threaded(view) ? 0 : Number.isInteger(view.threadsUnread) ? view.threadsUnread : Object.values(view.replies).filter((r) => r && r.unread > 0).length);
 
-  /** The newest reply the thread shows, what seen marks up to. */
-  const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), 0);
+  /** The newest reply the thread shows, or its summary names when this record holds fewer: what seen marks up to. */
+  const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), Number(thread.summary?.lastSeq) || 0);
+
+  /** The record as it reads once thread root is seen: no unread replies on it, in its summary, the Threads list and the Threads count, before golemd's next record says so. */
+  function read(view, root) {
+    if (!threaded(view) || !view.replies[root]?.unread) return view;
+    const out = { ...view, replies: { ...view.replies, [root]: { ...view.replies[root], unread: 0 } } };
+    if (Array.isArray(view.threads)) out.threads = view.threads.map((t) => (t.seq === root ? { ...t, unread: 0 } : t));
+    if (Number.isInteger(view.threadsUnread)) out.threadsUnread = Math.max(0, view.threadsUnread - 1);
+    return out;
+  }
 
   // The Threads list's order and filter, kept on this phone: latest message first (default) or newest thread first, and all threads or only those with unread replies.
   const SORTS = ["latest", "started"];
@@ -98,5 +105,5 @@
     };
   }
 
-  return { threaded, main, of, rootOf, landing, count, newest, list, unread, arrange, viewPrefs, SEEN_AFTER_MS, ACK_WORDS };
+  return { threaded, main, of, rootOf, landing, count, newest, read, list, unread, arrange, viewPrefs, ACK_WORDS };
 });

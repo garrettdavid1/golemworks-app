@@ -52,8 +52,10 @@
   const HUB = document.querySelector('meta[name="golemworks-hub"]')?.content || "";
   const CREDENTIALS = HUB ? "include" : "same-origin";
   const MAC = /Mac/.test(navigator.userAgent);
-  // What the passkey check is called where this page runs.
-  const CHECK = DESKTOP ? (MAC ? "Touch ID" : "Windows Hello") : "Face ID";
+  // What the passkey check is called where this page runs: a phone's may be Face ID, a fingerprint or a password manager, so it is just the passkey.
+  const CHECK = DESKTOP ? (MAC ? "Touch ID" : "Windows Hello") : "your passkey";
+  const CHECK_START = `The ${DESKTOP ? CHECK : "passkey"} check`; // the check at a sentence's start
+  const CHECK_SUBJECT = DESKTOP ? CHECK : "the passkey check"; // the check as a sentence's subject after a colon
   const STATE_LABEL = { working: "Working", idle: "Idle", blocked: "Needs you", done: "Done", waiting: "Waiting", queued: "Queued", listening: "Listening", exited: "Exited", parked: "Parked", resuming: "Resuming", unknown: "Unknown" };
   const main = document.getElementById("main");
   const title = document.getElementById("title");
@@ -70,7 +72,7 @@
   let lastScreen = null; // the last screen before Settings, which a request names
   let pollTimer = null;
   let sheetGolem = null; // the golem whose sheet is open
-  let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, seenTimer, ... }
+  let repliesOpen = null; // the Chat thread open over its sheet (openReplies): { key, root, node, panel, form, askedSeen, ... }
   let threadsOpen = null; // the Threads list open over its sheet (openThreadsList): { key, node, list }
   let searchOpen = null; // Search open over its sheet (openChatSearch): { key, g, node, field, status, list, ... }
   const acksSent = new Set(); // "<workshop>/<seq>": thumbs-ups this phone sent, pressed until golemd's acked mark comes
@@ -171,7 +173,7 @@
 
   /** Retry (while it can still go) and Dismiss for a send the hub holds as failed; box: where a message that cannot go again puts its words back. */
   const failedActions = (u, { box = null, text = "" } = {}) => [
-    canRetry(u) ? h("button", { type: "button", class: "small", onclick: () => resend(u.workshopId, u.id) }, "Retry") : null,
+    canRetry(u) ? h("button", { type: "button", class: "small", busy: true, onclick: () => resend(u.workshopId, u.id) }, "Retry") : null,
     !canRetry(u) && box && text ? h("button", { type: "button", class: "small", onclick: () => {
       drafts.set(box, { option: null, text });
       const field = sheet.querySelector(".message textarea");
@@ -252,11 +254,40 @@
     if (sheetGolem && !sheet.hidden) await openGolem(sheetGolem);
   }
 
+  const BUSY_MAX_MS = 30000; // a tap still running past this frees its button: a handler waiting on a later choice never locks it
+
+  /** A busy: true button: a tap while its last one still runs (a slow hub) is dropped and the button shows it is working, for at most BUSY_MAX_MS; disabled is left to the handler, which may set it itself. */
+  function busyWhile(button, onclick, maxMs = BUSY_MAX_MS) {
+    let latestTap = null;
+    return (event) => {
+      if (button.hasAttribute("data-busy")) return;
+      const out = onclick(event);
+      if (!out || typeof out.then !== "function") return;
+      for (const [k, v] of [["data-busy", ""], ["aria-busy", "true"], ["aria-disabled", "true"]]) button.setAttribute(k, v);
+      const thisTap = {};
+      latestTap = thisTap;
+      const done = () => {
+        clearTimeout(timer);
+        // A tap that outlived the bound: a later tap's busy state is not this one's to clear.
+        if (latestTap !== thisTap) return;
+        latestTap = null;
+        for (const k of ["data-busy", "aria-busy", "aria-disabled"]) button.removeAttribute(k);
+      };
+      const timer = setTimeout(done, maxMs);
+      return out.then(done, (error) => {
+        done();
+        throw error;
+      });
+    };
+  }
+
   function h(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
-      if (value === undefined || value === null || value === false) continue;
-      if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      if (value === undefined || value === null || value === false || key === "busy") continue;
+      // busy: a button whose tap waits on the hub shows it is working and drops repeat taps (busyWhile); any other button acts on each tap.
+      if (key === "onclick" && attrs.busy) node.addEventListener("click", busyWhile(node, value));
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
       else if (key === "text") node.textContent = value;
       else node.setAttribute(key, value === true ? "" : value);
     }
@@ -646,7 +677,7 @@
       const cause = error.cause || error;
       const why = { name: cause.name || error.name || "Error", code: error.code && error.code !== "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY" ? error.code : null, message: String(cause.message || error.message || "").slice(0, 200) };
       api("POST", "/api/auth/confirm/failed", why).catch(() => {});
-      throw Object.assign(new Error(`${CHECK} did not go through (${why.name}${why.message ? `: ${why.message}` : ""}). Nothing was sent.`), { faceId: true });
+      throw Object.assign(new Error(`${CHECK_START} did not go through (${why.name}${why.message ? `: ${why.message}` : ""}). Nothing was sent.`), { faceId: true });
     }
     // took: how long the sheet was up, so the hub logs a check iOS refused once and then let through.
     const out = await api("POST", "/api/auth/confirm/verify", { challengeId, response, took: Date.now() - began, ...(key ? { for: key } : {}) });
@@ -656,10 +687,10 @@
   }
 
   const RETRY_MS = 30000;
-  /** A refused check waits here for "Try Face ID again": a new tap, so Safari opens the passkey sheet, with a fresh challenge. */
+  /** A refused check waits here for its Try again button, named for the check (Face ID, a fingerprint or a password manager on a phone): a new tap, so Safari opens the passkey sheet, with a fresh challenge. */
   function retryFaceId(send, failed, key = null) {
     return new Promise((resolve, reject) => {
-      const giveUp = () => reject(new Error(`${CHECK} did not go through; nothing was sent`));
+      const giveUp = () => reject(new Error(`${CHECK_START} did not go through; nothing was sent`));
       toast(failed.message, true, { label: `Try ${CHECK} again`, ms: RETRY_MS, onExpire: giveUp, run: () => {
         checkThenSend(send, key).then(resolve, (error) => (error.faceId ? retryFaceId(send, error, key).then(resolve, reject) : reject(error)));
       } });
@@ -2475,8 +2506,9 @@
     quietShown = { key: quietKey(g), view, said };
     landSoon();
     const keep = QuietChat.keeper(panel);
-    // The open thread over the chat draws from the same feed, and the Threads button and list with it.
-    drawReplies(g, view, said);
+    // The open thread over the chat draws from the same feed, and the Threads button and list with it; a thread it marks read reads so at once.
+    view = drawReplies(g, view, said);
+    quietShown.view = view;
     paintThreadsToggle(view);
     drawThreadsList(g, view);
     const paired = QuietChat.pair(said, view.entries);
@@ -2553,13 +2585,20 @@
     node.addEventListener("keydown", (e) => {
       if (e.key === "Escape") (e.preventDefault(), closeReplies());
     });
-    repliesOpen = { key: quietKey(g), root, node, panel, news, title, form: null, formMark: null, heard: null, seenTimer: null };
+    repliesOpen = { key: quietKey(g), root, node, panel, news, title, form: null, formMark: null, heard: null, askedSeen: 0 };
     sheet.append(node);
     // The chat behind it is out of reach while it is open.
     const body = sheet.querySelector(":scope > .sheet-body");
     if (body) body.inert = true;
     repliesForm(g, shownNow?.said || []);
-    if (shownNow) drawReplies(g, shownNow.view, shownNow.said);
+    if (shownNow) {
+      const view = drawReplies(g, shownNow.view, shownNow.said);
+      if (view !== shownNow.view) {
+        shownNow.view = view;
+        paintThreadsToggle(view);
+        drawThreadsList(g, view);
+      }
+    }
     back.focus({ preventScroll: true });
   }
 
@@ -2574,10 +2613,10 @@
     Object.assign(open, { form, formMark: mark });
   }
 
-  /** The open thread drawn from the chat's newest feed and said list; its replies marked seen once shown a moment. */
+  /** The open thread drawn from the chat's newest feed and said list; returns the feed with that thread read once it shows (readOpenThread), else the feed as given. */
   function drawReplies(g, view, said) {
     const open = repliesOpen;
-    if (!open || open.key !== quietKey(g) || !view) return;
+    if (!open || open.key !== quietKey(g) || !view) return view;
     landSoon();
     repliesForm(g, said);
     const { waiting, sent, stray } = QuietChat.pair(said, view.entries);
@@ -2616,21 +2655,30 @@
       if (open.heard !== null && heard && heard !== open.heard) open.news.replaceChildren(`${name}: ${newest.text.slice(0, 300)}`);
       open.heard = heard || "";
     }
-    // Seen once it has shown a moment with the app in view, up to the newest reply drawn; a count already running is kept. A golemd that turned it down is not asked again for a while.
-    if (!thread.summary?.unread || open.seenTimer || open.markedUnread || Date.now() - quietSeenFailedAt < SEEN_RETRY_MS) return;
-    open.seenTimer = setTimeout(() => {
-      open.seenTimer = null;
-      if (repliesOpen !== open || !open.node.isConnected || sheet.hidden || document.visibilityState !== "visible") return;
-      api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/seen`, { parent: open.root, seq: ChatThreads.newest(thread) }).catch(() => (quietSeenFailedAt = Date.now()));
-    }, ChatThreads.SEEN_AFTER_MS);
+    return readOpenThread(g, view, thread);
   }
 
-  /** Mark unread on a message in the open thread: golemd's read state, so the computer agrees; the thread closes, so its seen count does not read it again at once. */
+  /** The open thread seen the moment it shows with the app in view, up to the newest reply it holds or sums up, so closing it at once still leaves it read. Returns the record to draw: that thread read in it while it shows, also while a refused mark waits SEEN_RETRY_MS to be asked again. */
+  function readOpenThread(g, view, thread) {
+    const open = repliesOpen;
+    if (!thread.summary?.unread || open.markedUnread) return view;
+    if (!open.node.isConnected || sheet.hidden || document.visibilityState !== "visible") return view;
+    const read = ChatThreads.read(view, open.root);
+    const seq = ChatThreads.newest(thread);
+    if (seq <= (open.askedSeen || 0) || Date.now() - quietSeenFailedAt < SEEN_RETRY_MS) return read;
+    open.askedSeen = seq;
+    api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/seen`, { parent: open.root, seq }).catch(() => {
+      quietSeenFailedAt = Date.now();
+      open.askedSeen = 0;
+    });
+    return read;
+  }
+
+  /** Mark unread on a message in the open thread: golemd's read state, so the computer agrees; the thread closes, so no seen mark from this view spends it. */
   function markUnread(g, seq, button) {
     const open = repliesOpen;
     // Marked: no seen mark from this view, even if the record showing it unread lands first.
     if (open) open.markedUnread = true;
-    if (open?.seenTimer) (clearTimeout(open.seenTimer), (open.seenTimer = null));
     api("POST", `/api/quiet/${encodeURIComponent(g.workshopId)}/unread`, { seq })
       .then(() => repliesOpen === open && closeReplies())
       .catch((err) => {
@@ -2724,7 +2772,6 @@
     const open = repliesOpen;
     if (!open) return;
     repliesOpen = null;
-    clearTimeout(open.seenTimer);
     open.node.remove();
     const body = sheet.querySelector(":scope > .sheet-body");
     if (body) body.inert = false;
@@ -3790,7 +3837,7 @@
     } else if (downloads?.refunded) {
       panel.append(h("p", { class: "note" }, "This license was refunded, so it pairs no computer."));
     } else {
-      panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", onclick: newCode }, "Pair a workshop"));
+      panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", busy: true, onclick: newCode }, "Pair a workshop"));
     }
     if (workshops?.length) {
       panel.append(h("ul", { class: "list" }, workshops.map((w) => {
@@ -4445,7 +4492,7 @@
       panel.append(linkRow(invite, `Invite link for another device${invite.copied ? ", copied" : ""}: one use, until ${new Date(invite.expiresAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, "Invite link copied."));
     }
     // Invite links come from the phone: on a computer a golem could read one.
-    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", onclick: signOut }, "Sign out")]));
+    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", busy: true, onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", busy: true, onclick: signOut }, "Sign out")]));
     // The hub's own account cannot go; on a computer a golem could press it.
     if (me && !me.operator && !DESKTOP) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", onclick: deleteOwnAccount }, "Delete account")]));
     // An invited account is told what the hub's operator sees of it, as on its sign-up page.
@@ -4719,7 +4766,7 @@
       ...said.lines.map((line) => h("p", {}, line)),
       renewButton,
       license.stage === "refunded" ? null : h("p", { class: "note" }, ["Reinstall from ", h("a", { href: download, target: "_blank", rel: "noopener", id: "lapsed-download" }, download.replace(/^https?:\/\//, "")), ", signed in on the computer."]),
-      h("button", { type: "button", id: "lapsed-sign-out", onclick: signOut }, "Sign out"),
+      h("button", { type: "button", id: "lapsed-sign-out", busy: true, onclick: signOut }, "Sign out"),
       // As Settings > Account offers it: the account and what the hub holds for it, erased with Face ID.
       !me?.operator && !DESKTOP ? h("button", { type: "button", class: "small danger", id: "lapsed-delete", onclick: deleteOwnAccount }, "Delete account") : null,
     ]));
@@ -4824,9 +4871,9 @@
   /** Why a passkey press (kind: sign-in, or add a passkey) failed, for a person: never the library's "ceremony was sent an abort signal". */
   function passkeyWords(error, kind = "sign-in") {
     const name = error?.cause?.name || error?.name || "";
-    if (error?.code === "ERROR_CEREMONY_ABORTED" || name === "AbortError") return `The ${CHECK} check was cancelled. Try again.`;
-    if (name === "NotAllowedError" && kind === "add") return `No passkey was made: ${CHECK} was cancelled, timed out, or isn't available here.`;
-    if (name === "NotAllowedError") return DESKTOP ? `No passkey was used: ${CHECK} was cancelled, timed out, or this computer has no passkey for Golemworks yet.` : "No passkey was used: the check was cancelled, timed out, or this device has no passkey for Golemworks.";
+    if (error?.code === "ERROR_CEREMONY_ABORTED" || name === "AbortError") return `${CHECK_START} was cancelled. Try again.`;
+    if (name === "NotAllowedError" && kind === "add") return `No passkey was made: ${CHECK_SUBJECT} was cancelled, timed out, or isn't available here.`;
+    if (name === "NotAllowedError") return `No passkey was used: ${CHECK_SUBJECT} was cancelled, timed out, or this ${DESKTOP ? "computer has no passkey for Golemworks yet" : "device has no passkey for Golemworks"}.`;
     return error?.message || String(error);
   }
 
@@ -4899,14 +4946,14 @@
       ? h("button", { type: "button", class: "primary", onclick: () => registerPasskey(grant) }, grant.signup ? "Create my account" : DESKTOP ? "Create a passkey for this computer" : "Create a passkey for this device")
       : h("button", { type: "button", class: "primary", onclick: signIn }, "Sign in with passkey");
     const welcome = grant?.signup
-      ? `You were invited to Golemworks. ${DESKTOP ? CHECK : "Face ID"} saves a passkey for your new account: no password or email. The link works once.`
+      ? `You were invited to Golemworks. ${DESKTOP ? `${CHECK} saves` : "This device saves"} a passkey for your new account: no password or email. The link works once.`
       : null;
     main.replaceChildren(h("div", { class: "signin" }, [
       h("img", { src: "/icons/icon-192.png", alt: "" }),
       h("h2", {}, "Golemworks"),
       h("p", {}, welcome || (DESKTOP
         ? grant ? `Set up this computer: ${CHECK} saves a passkey that signs you in from now on.` : `Your Golemworks account: the same settings as Mobile. Sign in with ${CHECK} on this computer, or with another device.`
-        : grant ? "Set up this device: Face ID saves a passkey that signs you in from now on." : "Your workshops' overlords and golems, and what they need from you.")),
+        : grant ? "Set up this device: it saves a passkey that signs you in from now on." : "Your workshops' overlords and golems, and what they need from you.")),
       grant?.signup ? h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES) : null,
       handoff && !grant ? h("p", { class: "note", id: "handoff-waiting" }, "The Golemworks app on this computer is waiting: sign in here, then sign it in.") : null,
       button,
@@ -5349,7 +5396,7 @@
       return api("POST", change.create ? "/api/tasks" : `/api/tasks/${encodeURIComponent(taskId)}`, change.create ? { task: change.create } : { set: change.set });
     }
     if (!acts) throw new Error("This device isn't approved yet: approve it from another device. Nothing was sent.");
-    const op = { opId: crypto.randomUUID(), taskId: taskId || crypto.randomUUID(), at: new Date().toISOString(), by: "you", operator: true, ...change };
+    const op = { opId: crypto.randomUUID(), taskId: taskId || crypto.randomUUID(), at: new Date().toISOString(), by: "you", operator: true, ...change, ...(change.create ? { arrival: true } : {}) };
     return api("POST", "/api/tasks/sealed", { opId: op.opId, sealed: acts.seal("tasks", "task-op", op.opId, op) });
   }
 
