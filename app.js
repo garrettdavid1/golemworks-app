@@ -3047,6 +3047,27 @@
   }
 
   let sheetData = null; // what the open sheet was drawn from: { ref, history, said, quiet }
+  const opens = SheetOpen.create(); // the golem sheet's opens and its slow timer (public/sheet-open.js)
+
+  /** The sheet a tap opens at once, before its chat loads: name, state and Close, then why it is slow, with Retry. */
+  function openingSheet(g, ref, about) {
+    const note = h("p", { class: "note", role: "status" }, "Opening…");
+    const body = showSheet([
+      h("div", { class: "row" }, [h("div", { class: "grow" }, [h("h2", { id: "sheet-title" }, g.label || g.name), h("div", { class: "card-meta" }, golemMeta(g))]), pill(g.state, g)]),
+      note,
+      h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")),
+    ]);
+    body.dataset.opening = ref;
+    // Back to "Opening…" with its timer started again, then the load once more.
+    const retry = () => {
+      openingSheet(g, ref, about);
+      openGolem(g, about);
+    };
+    opens.waitSlow(() => {
+      if (!note.isConnected) return;
+      note.replaceChildren(SheetOpen.slowLine({ phoneOnline: navigator.onLine, online: g.online, away: g.away, workshop: g.workshop }), " ", h("button", { type: "button", class: "small", onclick: retry }, "Retry"));
+    });
+  }
   async function openGolem(g, about = {}) {
     sheetGolem = g;
     sheetFocus = about.said || null;
@@ -3059,8 +3080,17 @@
     const cached = about.reuse && sheetData?.ref === ref ? { ...sheetData, ...newest } : null;
     const asked = cached ? 0 : ++quietAsked;
     let missed = false;
+    // A tap shows its sheet at once while the chat loads (G-1408); data in hand draws now and counts as the newest open.
+    if (cached) opens.drawn(ref);
+    const got = cached || await opens.open(ref, {
+      opening: (sheet.hidden || sheetData?.ref !== ref) && sheet.querySelector(".sheet-body[data-opening]")?.dataset.opening !== ref,
+      showOpening: () => openingSheet(g, ref, about),
+      load: () => Promise.all([api("GET", `/api/history/${ref}`).then((got) => opened("history", feed?.accountId, g.workshopId, g.golemId, got)).catch(() => []), api("GET", `/api/said/${ref}`).catch(() => null).then((list) => openSaid(g, list)), loadQuiet(g).catch(() => null)]),
+    });
+    // Closed, another kind of sheet, or a later tap on another golem while this loaded: that one stands.
+    if (!got) return;
     if (cached) ({ history, said, quiet } = cached);
-    else [history, said, quiet] = await Promise.all([api("GET", `/api/history/${ref}`).then((got) => opened("history", feed?.accountId, g.workshopId, g.golemId, got)).catch(() => []), api("GET", `/api/said/${ref}`).catch(() => null).then((list) => openSaid(g, list)), loadQuiet(g).catch(() => null)]);
+    else [history, said, quiet] = got;
     if (!cached) {
       const kept = quietShown?.key === quietKey(g) ? quietShown : null;
       // No answer this time, or a newer one came while this one was on its way: the chat this phone has stands.
@@ -3323,6 +3353,9 @@
 
   function closeSheet() {
     stopReading();
+    opens.cancel();
+    // The next tap opens afresh: a closed sheet's data never stands in for the opening sheet.
+    sheetData = null;
     phoneMic?.cancel();
     closeReplies({ focus: false });
     player?.stop();
@@ -3400,6 +3433,7 @@
       h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")),
     ]);
     closeReplies({ focus: false });
+    opens.cancel();
     sheet.replaceChildren(body);
     sheet.hidden = false;
     sheet.onclick = (e) => {
@@ -5063,6 +5097,8 @@
   function showSheet(children) {
     // A sheet asks for an answer: the tour gets out of its way.
     if (typeof Tour !== "undefined") Tour.stop();
+    // A golem's chat still loading never draws over this sheet (the opening sheet puts its own wait back after).
+    opens.cancel();
     const body = h("div", { class: "sheet-body" }, [h("div", { class: "sheet-head" }, [h("div", { class: "sheet-grip", "aria-hidden": "true" }), children[0]]), ...children.slice(1)]);
     closeReplies({ focus: false });
     sheet.replaceChildren(body);
