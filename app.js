@@ -9,7 +9,7 @@
   if (DESKTOP) document.documentElement.dataset.surface = "desktop";
   // The desktop app's Admin view loads it with &page=admin: the admin's accounts only.
   const DESKTOP_ADMIN = DESKTOP && new URLSearchParams(location.search).get("page") === "admin";
-  // Its Report a bug view loads it with &page=report: the request form only.
+  // Its Send feedback view loads it with &page=report: the request form only.
   const DESKTOP_REPORT = DESKTOP && new URLSearchParams(location.search).get("page") === "report";
   // The desktop's door value (#door=, from golemd): which account this computer's sign-in and first passkey are for; kept for this tab, gone from the address.
   const DOOR = DESKTOP ? keptDoor() : null;
@@ -173,14 +173,14 @@
 
   /** Retry (while it can still go) and Dismiss for a send the hub holds as failed; box: where a message that cannot go again puts its words back. */
   const failedActions = (u, { box = null, text = "" } = {}) => [
-    canRetry(u) ? h("button", { type: "button", class: "small", busy: true, onclick: () => resend(u.workshopId, u.id) }, "Retry") : null,
-    !canRetry(u) && box && text ? h("button", { type: "button", class: "small", onclick: () => {
+    canRetry(u) ? h("button", { type: "button", class: "small", busy: { label: "Retrying…", key: `retry:${u.workshopId}:${u.id}` }, onclick: () => resend(u.workshopId, u.id) }, "Retry") : null,
+    !canRetry(u) && box && text ? h("button", { type: "button", class: "small", busy: { key: `edit-send:${u.workshopId}:${u.id}` }, onclick: () => {
       drafts.set(box, { option: null, text });
       const field = sheet.querySelector(".message textarea");
       if (field) field.value = text;
-      dropSend(u.workshopId, u.id);
+      return dropSend(u.workshopId, u.id);
     } }, "Edit") : null,
-    h("button", { type: "button", class: "small", onclick: () => dropSend(u.workshopId, u.id) }, "Dismiss"),
+    h("button", { type: "button", class: "small", busy: { label: "Dismissing…", key: `drop-send:${u.workshopId}:${u.id}` }, onclick: () => dropSend(u.workshopId, u.id) }, "Dismiss"),
   ].filter(Boolean);
   /** What a said entry (a message the hub holds or could not send) offers: its sealed copy's age counts as the hub counts it. */
   const saidActions = (s) => failedActions({ workshopId: s.workshopId, id: s.id, refused: s.refused, retryUntil: (feed?.unsent || []).find((u) => u.id === s.id)?.retryUntil }, { box: s.kind === "message" ? `message:${s.workshopId}/${s.golemId}` : null, text: s.text });
@@ -254,46 +254,32 @@
     if (sheetGolem && !sheet.hidden) await openGolem(sheetGolem);
   }
 
-  const BUSY_MAX_MS = 30000; // a tap still running past this frees its button: a handler waiting on a later choice never locks it
+  // A button that waits on the hub (public/busy.js): it says it is working, its row or card takes no more taps until it ends, and a failure or the 60 s ceiling gives the controls back.
+  const busyBox = Busy.create({ doc: document, toast: (text, error) => toast(text, error) });
+  const BUSY_EVENTS = new Set(["onclick", "onchange", "onsubmit"]);
 
-  /** A busy: true button: a tap while its last one still runs (a slow hub) is dropped and the button shows it is working, for at most BUSY_MAX_MS; disabled is left to the handler, which may set it itself. */
-  function busyWhile(button, onclick, maxMs = BUSY_MAX_MS) {
-    let latestTap = null;
-    return (event) => {
-      if (button.hasAttribute("data-busy")) return;
-      const out = onclick(event);
-      if (!out || typeof out.then !== "function") return;
-      for (const [k, v] of [["data-busy", ""], ["aria-busy", "true"], ["aria-disabled", "true"]]) button.setAttribute(k, v);
-      const thisTap = {};
-      latestTap = thisTap;
-      const done = () => {
-        clearTimeout(timer);
-        // A tap that outlived the bound: a later tap's busy state is not this one's to clear.
-        if (latestTap !== thisTap) return;
-        latestTap = null;
-        for (const k of ["data-busy", "aria-busy", "aria-disabled"]) button.removeAttribute(k);
-      };
-      const timer = setTimeout(done, maxMs);
-      return out.then(done, (error) => {
-        done();
-        throw error;
-      });
-    };
-  }
+  /** busy: true, the working words ("Revoking…"), or { label, key }: key names the action across redraws (a row's id); without one, the button's own words do. */
+  const busyOptions = (busy) => (typeof busy === "string" ? { label: busy } : busy === true ? {} : busy);
 
   function h(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
+    let busyTap = null;
     for (const [key, value] of Object.entries(attrs)) {
       if (value === undefined || value === null || value === false || key === "busy") continue;
-      // busy: a button whose tap waits on the hub shows it is working and drops repeat taps (busyWhile); any other button acts on each tap.
-      if (key === "onclick" && attrs.busy) node.addEventListener("click", busyWhile(node, value));
+      // busy: a control whose tap waits on the hub goes through busyBox; any other acts on each tap.
+      if (attrs.busy && BUSY_EVENTS.has(key)) busyTap = [key.slice(2), value];
       else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
       else if (key === "text") node.textContent = value;
       else node.setAttribute(key, value === true ? "" : value);
     }
     for (const child of [].concat(children)) if (child !== null && child !== undefined && child !== false) node.append(child.nodeType ? child : String(child));
+    if (busyTap) {
+      const { label = null, key = null } = busyOptions(attrs.busy);
+      node.addEventListener(busyTap[0], busyBox.wrap(node, busyTap[1], { label, key: key || `text:${node.textContent}` }));
+    }
     return node;
   }
+
 
   // public/claude-account.js
   const metaLine = (parts, account) => ClaudeAccount.meta(h, parts, account);
@@ -823,7 +809,7 @@
     const page = screen === "overlords" ? SETTINGS_PAGES.find((p) => p.id === settingsPage) : null;
     const adminTab = tabs.querySelector('[data-screen="admin"]');
     if (adminTab) adminTab.hidden = !me?.operator;
-    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : DESKTOP_REPORT ? "Report a bug" : "Account") : page?.name || (group && TabGroups.GROUPS[group].name) || { admin: "Admin", fleet: "Fleet", overlords: "More", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", projects: "Projects", start: "Set up your computer" }[screen];
+    title.textContent = DESKTOP ? (DESKTOP_ADMIN ? "Admin" : DESKTOP_REPORT ? "Send feedback" : "Account") : page?.name || (group && TabGroups.GROUPS[group].name) || { admin: "Admin", fleet: "Fleet", overlords: "More", artifacts: "Artifacts", tasks: "Tasks", waiting: "Waiting on you", projects: "Projects", start: "Set up your computer" }[screen];
     document.getElementById("back").hidden = !page;
     document.querySelector(".brand-mark").hidden = Boolean(page);
     const view = { admin: adminView, report: reportView, fleet: fleetView, overlords: overlordsView, artifacts: artifactsView, tasks: tasksView, waiting: waitingView, projects: projectsView, start: startView }[screen]();
@@ -855,7 +841,7 @@
       bannerNode.dataset.key = reminder.key;
       bannerNode.replaceChildren(
         h("div", { class: "grow" }, [h("strong", {}, reminder.title), h("span", { class: "note" }, reminder.detail)]),
-        h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => ((licenseLater = true), showBanner()) }, "Later"), reminder.action ? h("button", { type: "button", class: "small primary", id: "license-renew", onclick: (e) => renew(e.currentTarget) }, reminder.action) : null]),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => ((licenseLater = true), showBanner()) }, "Later"), reminder.action ? h("button", { type: "button", class: "small primary", id: "license-renew", busy: "Renewing…", onclick: (e) => renew(e.currentTarget) }, reminder.action) : null]),
       );
       return;
     }
@@ -874,6 +860,39 @@
     toEncryption = true;
     if (location.hash === href) route();
     else location.hash = href;
+  }
+
+  // The desktop's words for the Merged today count (golemworks src/shared/terminology.js).
+  const MERGED_TERMS = { mergedToday: "Merged today", mergedTodayCount: "PRs merged today", mergedTodayUnknown: "Merged today is unknown: GitHub has not answered your computer yet", mergedListOpen: "Tap to see what merged" };
+
+  /** The Merged today list of an overlord's workshop: today's merges on this phone's clock, newest first; an unknown field shows a dash. */
+  function openMerged(pane) {
+    const w = feed?.workshops.find((shop) => shop.id === pane?.workshopId);
+    const all = Array.isArray(w?.merged?.merges) ? w.merged.merges : [];
+    const onToday = typeof MergedToday !== "undefined" ? MergedToday.mergedToday(all) : all;
+    const today = [...onToday].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const dash = "\u2014";
+    const notes = [w?.merged?.known === false && "Your computer has not heard from GitHub yet, so this list may miss some merges.", !today.length && "Nothing has merged today yet."].filter(Boolean);
+    const time = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const band = (score) => {
+      if (score >= 4) return "ok";
+      return score >= 3 ? "look" : "bad";
+    };
+    const grades = (m) => (Array.isArray(m.grades) && m.grades.length ? m.grades.map((g) => h("span", { class: `merged-grade grade-${band(g.score)}` }, `${g.name} ${g.score}`)) : h("span", {}, `Not graded: ${dash}`));
+    // Rows come cleaned, the link rebuilt from repo and number: by the hub (src/summary.js) or, sealed, by public/sealed.js.
+    const row = (m) =>
+      h("li", { class: "merged-row" }, [
+        h("a", { class: "merged-title", href: `https://github.com/${m.repo}/pull/${m.number}`, target: "_blank", rel: "noopener" }, m.title || `${m.repo}#${m.number}`),
+        h("div", { class: "merged-meta" }, [h("span", { class: "merged-pr" }, `${m.repo}#${m.number}`), h("span", {}, `Workspace: ${m.workspace || dash}`), h("span", {}, `Account: ${m.account || dash}`), h("span", {}, time(m.at))]),
+        h("div", { class: "merged-grades" }, grades(m)),
+      ]);
+    showSheet([
+      h("h2", { id: "sheet-title" }, "Merged today"),
+      notes.length ? h("p", { class: "note" }, notes.join(" ")) : null,
+      h("ol", { class: "merged-list" }, today.map(row)),
+      h("p", { class: "note" }, "AI judge grades, 1 to 5"),
+      h("p", {}, h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Close")),
+    ].filter(Boolean));
   }
 
   // golems.js declares Golems with const, so it is a page-wide name but not a property of window.
@@ -969,8 +988,7 @@
       h("div", { class: "item-text" }, `Paused${p.by ? ` by ${p.by}` : ""}: ${p.reason || "no reason given"}`),
       h("div", { class: "item-does" }, "Unpause lets every golem go on and sends what was held, as the desktop's Unpause does."),
       errorSlot(`paused:${w.id}`),
-      w.online === false ? h("div", { class: "item-foot" }, "Workshop offline") : h("div", { class: "answer-foot" }, [h("button", { type: "button", class: "primary small", onclick: async (e) => {
-        e.target.disabled = true;
+      w.online === false ? h("div", { class: "item-foot" }, "Workshop offline") : h("div", { class: "answer-foot" }, [h("button", { type: "button", class: "primary small", busy: { label: "Unpausing…", key: `unpause:${w.id}` }, onclick: async () => {
         clearError(`paused:${w.id}`);
         try {
           const out = await withFaceId(async () => {
@@ -1065,15 +1083,9 @@
       await sendAnswer(ask, askKey);
       if (sheetGolem === g) openGolem(g);
     } }, "I'll do it at the PC") : null;
-    const wait = h("button", { type: "button", class: "small not-now", disabled: busy, onclick: (e) => {
-      e.currentTarget.disabled = true; // one tap: the wait waits on golemd
-      notNow(ask, g);
-    } }, "Not now");
+    const wait = h("button", { type: "button", class: "small not-now", disabled: busy, busy: { label: "Putting off…", key: `wait:${ask.id}` }, onclick: () => notNow(ask, g) }, "Not now");
     // Later: off the queue onto the Later list, and the asker (the Overlord's own menu too) is freed for the next message; only from a golemd with Later.
-    const aside = laterOk(ask.workshopId) && (ask.kind === "question" || ask.kind === "ask") ? h("button", { type: "button", class: "small not-now later", disabled: busy, onclick: (e) => {
-      e.currentTarget.disabled = true;
-      laterAct(ask.workshopId, "park", { askId: ask.askId || ask.id, golemId: ask.golemId }, g);
-    } }, "Later") : null;
+    const aside = laterOk(ask.workshopId) && (ask.kind === "question" || ask.kind === "ask") ? h("button", { type: "button", class: "small not-now later", disabled: busy, busy: { label: "Setting aside…", key: `park:${ask.id}` }, onclick: () => laterAct(ask.workshopId, "park", { askId: ask.askId || ask.id, golemId: ask.golemId }, g) }, "Later") : null;
     const title = `ask-first-${ask.id}`;
     return h("section", { class: `ask-first${ask.kind === "gate" ? " gate" : ""}`, "data-ask": ask.id, role: "group", "aria-labelledby": title, tabindex: "-1" }, [
       h("div", { class: "ask-first-head" }, [h("span", { class: `kind ask${ask.kind === "gate" ? " gate" : ""}` }, label), priorityChip(ask.priority), of ? h("span", { class: "ask-first-of" }, of) : null, h("time", { datetime: ask.at }, ago(ask.at))]),
@@ -1153,15 +1165,15 @@
     const box = h("textarea", { rows: "1", class: "later-box", placeholder: options ? "Or write your own answer" : "Your answer", "aria-label": `Answer to ${item.question}`, disabled: busy });
     box.value = draft().text || "";
     box.addEventListener("input", () => drafts.set(key, { ...draft(), text: box.value }));
-    const send = h("button", { type: "button", class: "primary small", disabled: busy, onclick: () => {
+    const send = h("button", { type: "button", class: "primary small", disabled: busy, busy: { label: "Sending…", key: `later:${item.id}` }, onclick: () => {
       const d = draft();
       const words = d.text?.trim() ? d.text : null;
       const picks = d.picks?.some((p) => p?.length) ? d.picks : null;
       if (!words && !picks && !Number.isInteger(d.option)) return sayError(key, "Pick an option or write an answer.");
-      laterAct(g.workshopId, "later", { parkedId: item.id, golemId: item.golemId || g.golemId, ...(picks ? { picks } : Number.isInteger(d.option) ? { option: d.option } : {}), ...(words ? { text: words } : {}) }, g, key);
+      return laterAct(g.workshopId, "later", { parkedId: item.id, golemId: item.golemId || g.golemId, ...(picks ? { picks } : Number.isInteger(d.option) ? { option: d.option } : {}), ...(words ? { text: words } : {}) }, g, key);
     } }, "Send");
     // Drop: a closed menu's question only; a golem's gw ask stays open on it until answered.
-    const drop = item.droppable === false ? null : h("button", { type: "button", class: "small not-now", disabled: busy, onclick: () => laterAct(g.workshopId, "drop", { parkedId: item.id, golemId: item.golemId || g.golemId }, g, key) }, "Drop");
+    const drop = item.droppable === false ? null : h("button", { type: "button", class: "small not-now", disabled: busy, busy: { label: "Dropping…", key: `later-drop:${item.id}` }, onclick: () => laterAct(g.workshopId, "drop", { parkedId: item.id, golemId: item.golemId || g.golemId }, g, key) }, "Drop");
     const card = h("section", { class: "ask-first later-card", "data-later": item.id }, [
       h("div", { class: "ask-first-head" }, [h("span", { class: "kind ask" }, `Later · ${item.label}`), priorityChip(item.priority), h("time", { datetime: item.parkedAt }, `set aside ${ago(item.parkedAt)}`)]),
       item.golemType === "overlord" ? null : h("div", { class: "ask-first-from" }, `from ${item.golem}`),
@@ -1251,7 +1263,7 @@
   function answerForm(ask, key, context = AskContext.of(ask)) {
     const draft = drafts.get(key) || { text: "", option: null };
     const busy = sending.has(key);
-    const form = h("form", { class: "answer", onsubmit: (e) => (e.preventDefault(), sendAnswer(ask, key)) });
+    const form = h("form", { class: "answer", busy: { key: `answer:${key}` }, onsubmit: (e) => (e.preventDefault(), sendAnswer(ask, key)) });
     // A tap redraws only this form, wherever it is (Fleet or a sheet), from the draft as it is now: words typed since the last render stay.
     const pickOption = (i) => {
       const next = Thread.pick(drafts.get(key), i);
@@ -1293,8 +1305,8 @@
     // A need the phone cannot do itself (rotate keys in a browser, sign in) still gets an answer: later at the PC, or not now.
     const later = ["flag", "status", "unknown", "ask"].includes(ask.kind)
       ? h("div", { class: "quick" }, [
-        h("button", { type: "button", class: "small", disabled: busy, onclick: () => (drafts.set(key, { option: null, text: AT_PC }), sendAnswer(ask, key)) }, "I'll do it at the PC"),
-        h("button", { type: "button", class: "small", disabled: busy, onclick: () => snooze(ask, 2) }, "Snooze 2h"),
+        h("button", { type: "button", class: "small", disabled: busy, busy: { label: "Sending…", key: `at-pc:${key}` }, onclick: () => (drafts.set(key, { option: null, text: AT_PC }), sendAnswer(ask, key)) }, "I'll do it at the PC"),
+        h("button", { type: "button", class: "small", disabled: busy, busy: { label: "Snoozing…", key: `snooze:${key}` }, onclick: () => snooze(ask, 2) }, "Snooze 2h"),
       ])
       : null;
     const send = h("button", { type: "submit", class: "primary small", disabled: busy || (!ready && !box) }, busy ? "Sending" : "Send");
@@ -1576,7 +1588,9 @@
   function allPanes(source = feed) {
     const all = [];
     for (const w of source?.workshops || []) {
-      for (const g of w.golems) all.push({ ...g, golemId: g.id, id: paneKey(w.id, g.id), name: paneKey(w.id, g.id), kind: "claude", role: g.type === "overlord" ? "orchestrator" : undefined, workshopId: w.id, workshop: w.name, online: w.online, away: w.away });
+      // An overlord carries its workshop's Merged today, which golems.js counts on its card (none from a golemd that sends no list).
+      const merged = (g) => (g.type === "overlord" && w.merged ? { merged: w.merged.merges, mergedKnown: w.merged.known } : {});
+      for (const g of w.golems) all.push({ ...g, golemId: g.id, id: paneKey(w.id, g.id), name: paneKey(w.id, g.id), kind: "claude", role: g.type === "overlord" ? "orchestrator" : undefined, workshopId: w.id, workshop: w.name, online: w.online, away: w.away, ...merged(g) });
     }
     return all;
   }
@@ -1761,8 +1775,7 @@
     const last = needs ? `needs you: ${needs}` : r.running ? "running now" : r.last ? `last: ${said[r.last.state]}${r.last.at ? ` ${dayTime(r.last.at)}` : ""}${r.last.line ? `, ${r.last.line}` : ""}` : "never run";
     const next = r.paused ? "paused" : r.nextAt ? `next ${dayTime(r.nextAt)}` : "";
     const key = `routine:${w.id}:${r.id}`;
-    const act = (action, label) => h("button", { type: "button", class: "small", onclick: async (e) => {
-      e.target.disabled = true;
+    const act = (action, label) => h("button", { type: "button", class: "small", busy: { label: { run: "Starting…", pause: "Pausing…", resume: "Resuming…" }[action], key: `routine:${w.id}:${r.id}` }, onclick: async () => {
       clearError(key);
       try {
         // Built once: a passkey check covers this exact body, so the resend must match it.
@@ -3445,7 +3458,7 @@
       h("ul", { class: "changes" }, fresh.slice(0, 3).map(changeItem)),
       more > 0 ? h("p", { class: "note" }, `And ${more} more in the changelog.`) : null,
       h("div", { class: "row actions" }, [
-        h("button", { type: "button", onclick: () => (markSeen(fresh), openChangelog()) }, "See all changes"),
+        h("button", { type: "button", busy: "Opening…", onclick: () => (markSeen(fresh), openChangelog()) }, "See all changes"),
         h("button", { type: "button", class: "primary", onclick: () => markSeen(fresh) }, "Got it"),
       ]),
     ])];
@@ -3501,7 +3514,7 @@
     { id: "voice", name: "Voice", parts: ["voice"] },
     { id: "account", name: "Account", parts: ["encryption", "device", "services", "requests"] },
     { id: "changelog", name: "Changelog", parts: ["changelog"] },
-    { id: "report", name: "Report a bug", parts: ["requests"] },
+    { id: "report", name: "Send feedback", parts: ["requests"] },
   ];
 
   /** One group of Settings: its heading and panels, or nothing when it does not apply. */
@@ -3527,9 +3540,9 @@
     if (part === "services") return services?.length ? group("Services", servicesPanel()) : [];
     // The operator's Admin: every account, ban and unban, and the log of them (README "Banning an account").
     if (part === "accounts") return operator ? group("Accounts", accountsPanel()) : [];
-    // Send a request (public/requests.js), also the Report a bug page: a hub not set up for requests says so instead of showing nothing.
+    // Send a request (public/requests.js), also the Send feedback page: a hub not set up for requests says so instead of showing nothing.
     if (part === "requests") return me && requestForm ? [h("h2", { class: "group", id: "requests" }, "Send a request"), me.requests ? requestForm.panel() : requestForm.off(me.operator)] : [];
-    const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", onclick: openChangelog }, "See what changed")]);
+    const changes = h("div", { class: "panel stack" }, [h("p", { class: "note" }, "What changed in Golemworks on the desktop, in Mobile and in the fleet."), h("button", { type: "button", busy: "Opening…", onclick: openChangelog }, "See what changed")]);
     return DESKTOP ? group("Changelog", changes) : [changes];
   }
 
@@ -3637,7 +3650,7 @@
     return page ? page.parts.flatMap(settingsPart) : [h("h2", { class: "group" }, "Settings"), settingsList()];
   }
 
-  /** The desktop's Report a bug view: the form alone, under the page's own title. */
+  /** The desktop's Send feedback view: the form alone, under the page's own title. */
   function reportView() {
     return settingsPart("requests").slice(1);
   }
@@ -3853,7 +3866,7 @@
     } else if (downloads?.refunded) {
       panel.append(h("p", { class: "note" }, "This license was refunded, so it pairs no computer."));
     } else {
-      panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", busy: true, onclick: newCode }, "Pair a workshop"));
+      panel.append(h("button", { type: "button", class: "primary", "data-tour": "pair-workshop", busy: "Pairing…", onclick: newCode }, "Pair a workshop"));
     }
     if (workshops?.length) {
       panel.append(h("ul", { class: "list" }, workshops.map((w) => {
@@ -3867,7 +3880,7 @@
             autoUpdateSwitch(w, info),
             namesOnlySwitches(w, info),
           ]),
-          h("button", { type: "button", class: "small danger", onclick: () => revoke(w) }, "Revoke"),
+          h("button", { type: "button", class: "small danger", busy: { label: "Revoking…", key: `revoke-workshop:${w.id}` }, onclick: () => revoke(w) }, "Revoke"),
         ]);
       })));
     }
@@ -3894,10 +3907,10 @@
     if (open.length) {
       panel.append(h("ul", { class: "list" }, open.map((c) => h("li", {}, [
         h("div", { class: "grow" }, [h("span", { class: "rank-name" }, c.id === shown?.id ? "This command" : "An earlier command"), h("span", { class: "note" }, `${c.uses} of ${c.maxUses} downloads · until ${new Date(c.expiresAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)]),
-        h("button", { type: "button", class: "small danger", onclick: () => revokeInstall(c) }, "Revoke"),
+        h("button", { type: "button", class: "small danger", busy: { label: "Revoking…", key: `revoke-install:${c.id}` }, onclick: () => revokeInstall(c) }, "Revoke"),
       ]))));
     }
-    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: `small${shown ? "" : " primary"}`, onclick: newInstallCommand }, shown ? "Show a new command" : "Show install command")]));
+    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: `small${shown ? "" : " primary"}`, busy: { label: "Making a command…", key: "install-command" }, onclick: newInstallCommand }, shown ? "Show a new command" : "Show install command")]));
     return panel;
   }
 
@@ -4007,7 +4020,7 @@
           h("span", { class: "rank-name" }, svc.name),
           h("span", { class: "note" }, svc.revokedAt ? `Revoked ${ago(svc.revokedAt)}` : `${svc.lastUsedAt ? `Filed ${ago(svc.lastUsedAt)}` : "Nothing filed yet"} · made ${new Date(svc.createdAt).toLocaleDateString()}${svc.createdBy ? ` by ${svc.createdBy}` : ""}`),
         ]),
-        svc.revokedAt ? null : h("button", { type: "button", class: "small danger", onclick: () => revokeService(svc) }, "Revoke"),
+        svc.revokedAt ? null : h("button", { type: "button", class: "small danger", busy: { label: "Revoking…", key: `revoke-service:${svc.id}` }, onclick: () => revokeService(svc) }, "Revoke"),
       ]))),
     ]);
   }
@@ -4039,8 +4052,8 @@
             r.banned ? h("span", { class: "note banned" }, `Banned ${ago(r.banned.at)}${r.banned.reason ? ` · “${r.banned.reason}”` : ""}`) : null,
           ]),
           a.nameable && operatorActs && !DESKTOP ? h("button", { type: "button", class: "small", onclick: () => labelSheet(a) }, "Name it") : null,
-          r.yours || DESKTOP ? null : r.banned ? h("button", { type: "button", class: "small", onclick: () => unbanAccount(a) }, "Unban") : h("button", { type: "button", class: "small danger", onclick: () => banSheet(a) }, "Ban"),
-          r.yours || DESKTOP ? null : h("button", { type: "button", class: "small danger", onclick: () => deleteAccount(r) }, "Delete"),
+          r.yours || DESKTOP ? null : r.banned ? h("button", { type: "button", class: "small", busy: { label: "Unbanning…", key: `unban:${a.row.ref}` }, onclick: () => unbanAccount(a) }, "Unban") : h("button", { type: "button", class: "small danger", onclick: () => banSheet(a) }, "Ban"),
+          r.yours || DESKTOP ? null : h("button", { type: "button", class: "small danger", busy: { label: "Deleting…", key: `delete-account:${r.ref}` }, onclick: () => deleteAccount(r) }, "Delete"),
         ]);
       }),
     ]);
@@ -4057,7 +4070,7 @@
             h("span", { class: "note" }, `${ago(e.at)}${e.reason ? ` · banned for “${e.reason}”` : ""}`),
             e.message ? h("p", { class: "appeal-message" }, e.message) : null,
           ]),
-          DESKTOP || !a ? null : h("button", { type: "button", class: "small", onclick: () => unbanAccount(a) }, "Unban"),
+          DESKTOP || !a ? null : h("button", { type: "button", class: "small", busy: { label: "Unbanning…", key: `unban:${a.row.ref}` }, onclick: () => unbanAccount(a) }, "Unban"),
         ]);
       }));
     }
@@ -4082,7 +4095,7 @@
           nameButton(l.title, operatorActs && !DESKTOP ? () => labelSheet(l) : null),
           h("span", { class: "note" }, `${l.note ? `“${l.note}” · ` : ""}${l.line}`),
         ]),
-        l.link.state === "open" && !DESKTOP ? h("button", { type: "button", class: "small danger", onclick: () => revokeSignup(l.link) }, "Revoke") : null,
+        l.link.state === "open" && !DESKTOP ? h("button", { type: "button", class: "small danger", busy: { label: "Revoking…", key: `revoke-signup:${l.link.id}` }, onclick: () => revokeSignup(l.link) }, "Revoke") : null,
       ])));
     }
     // Read only on a computer: a golem could read a link made there, so making, naming and deleting stay in Mobile.
@@ -4124,7 +4137,7 @@
       error,
       h("div", { class: "row" }, [
         h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"),
-        h("button", { type: "button", class: "primary", onclick: submit }, making ? "Make link" : "Save"),
+        h("button", { type: "button", class: "primary", busy: { label: making ? "Making the link…" : "Saving…", key: "label-sheet" }, onclick: submit }, making ? "Make link" : "Save"),
       ]),
     ]);
     (canSeal ? name : body.querySelector(".primary"))?.focus({ preventScroll: true });
@@ -4159,7 +4172,7 @@
   function banSheet(a) {
     const reason = h("input", { type: "text", maxlength: "200", placeholder: "Reason (optional)", "aria-label": "Reason", autocomplete: "off", enterkeyhint: "done" });
     const error = h("p", { class: "error", role: "status" });
-    const confirmBan = h("button", { type: "button", class: "primary danger-fill", id: "ban-confirm", onclick: () => submit() }, "Ban");
+    const confirmBan = h("button", { type: "button", class: "primary danger-fill", id: "ban-confirm", busy: { label: "Banning…", key: "ban" }, onclick: () => submit() }, "Ban");
     const submit = async () => {
       // One ban at a time: a second tap would start a second Face ID.
       confirmBan.disabled = true;
@@ -4217,7 +4230,7 @@
       return showSheet([
         h("h2", { id: "sheet-title" }, `Revoke ${l.title}?`),
         h("p", { class: "note" }, `${ASKED} Nobody can make an account with it after this.`),
-        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary danger-fill", id: "revoke-confirm", onclick: () => (closeSheet(), revokeSignup(l.link, { asked: true })) }, "Revoke")]),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary danger-fill", id: "revoke-confirm", busy: { label: "Revoking…", key: `revoke-signup:${l.link.id}` }, onclick: () => (closeSheet(), revokeSignup(l.link, { asked: true })) }, "Revoke")]),
       ]);
     }
     const a = named.accounts.find((x) => x.row.ref === ask.ref && !x.row.yours);
@@ -4228,7 +4241,7 @@
       return showSheet([
         h("h2", { id: "sheet-title" }, `Unban ${a.title}?`),
         h("p", { class: "note" }, `${ASKED} They can sign in again, and their computers reconnect.`),
-        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary", id: "unban-confirm", onclick: () => (closeSheet(), unbanAccount(a)) }, "Unban")]),
+        h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary", id: "unban-confirm", busy: { label: "Unbanning…", key: `unban:${a.row.ref}` }, onclick: () => (closeSheet(), unbanAccount(a)) }, "Unban")]),
       ]);
     }
   }
@@ -4319,13 +4332,13 @@
     const names = link.workshops.map((w) => w.overlord).join(" and ");
     panel.append(h("div", { class: "row" }, [
       h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Overlords message each other"), h("span", { class: "note" }, link.on ? `On${link.changedAt ? ` since ${new Date(link.changedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}: ${names} can message each other, and both threads show it` : `Off: ${names} cannot message each other`)]),
-      link.on ? h("button", { type: "button", class: "small danger", onclick: () => setLink(false) }, "Turn off") : h("button", { type: "button", class: "small primary", onclick: () => setLink(true) }, "Turn on"),
+      link.on ? h("button", { type: "button", class: "small danger", busy: { label: "Turning off…", key: "workshop-link" }, onclick: () => setLink(false) }, "Turn off") : h("button", { type: "button", class: "small primary", busy: { label: "Turning on…", key: "workshop-link" }, onclick: () => setLink(true) }, "Turn on"),
     ]));
     panel.append(h("p", { class: "note" }, "To or from a workshop with the work limits on, the hub refuses a message that breaks them:"), h("ul", { class: "rules" }, link.workRules.map((rule) => h("li", {}, rule))));
     panel.append(h("p", { class: "note" }, `Always: ${link.alwaysRules.join("; ").toLowerCase()}.`));
     panel.append(h("ul", { class: "list" }, link.workshops.map((w) => h("li", {}, [
       h("div", { class: "grow" }, [h("span", { class: "rank-name" }, w.name), h("span", { class: "note" }, `${w.overlord} · work limits ${w.limited ? "on" : "off"}`)]),
-      h("button", { type: "button", class: `small${w.limited ? " danger" : ""}`, "aria-label": `${w.limited ? "Turn off" : "Turn on"} the work limits for ${w.name}`, onclick: () => setWorkLimits(w, !w.limited) }, w.limited ? "Lift limits" : "Limit"),
+      h("button", { type: "button", class: `small${w.limited ? " danger" : ""}`, "aria-label": `${w.limited ? "Turn off" : "Turn on"} the work limits for ${w.name}`, busy: { label: "Saving…", key: `limits:${w.id}` }, onclick: () => setWorkLimits(w, !w.limited) }, w.limited ? "Lift limits" : "Limit"),
     ]))));
     return panel;
   }
@@ -4367,7 +4380,8 @@
   function autoUpdateSwitch(w, info) {
     const box = h("input", { type: "checkbox", disabled: !info?.update || info.online === false });
     box.checked = info?.update?.auto === true;
-    box.addEventListener("change", async () => {
+    // The workshop's row takes no taps until the hub answers (public/busy.js).
+    box.addEventListener("change", busyBox.wrap(box, async () => {
       const on = box.checked;
       box.disabled = true;
       try {
@@ -4378,7 +4392,7 @@
         toast(error.message, true);
       }
       await load();
-    });
+    }, { key: `auto-update:${w.id}` }));
     return h("label", { class: "note auto-update" }, [box, " Update automatically"]);
   }
 
@@ -4390,19 +4404,19 @@
       ...info.workspaces.map((space) => {
         const box = h("input", { type: "checkbox", disabled: info.online === false });
         box.checked = space.namesOnly;
-        box.addEventListener("change", () => {
+        box.addEventListener("change", busyBox.wrap(box, () => {
           const on = box.checked;
           box.disabled = true;
           const send = () => api("POST", `/api/workshops/${encodeURIComponent(w.id)}/names-only`, { workspace: space.name, on });
           // Off takes the passkey check, started inside this tap; on goes at once.
-          (on ? send() : withFaceId(send))
+          return (on ? send() : withFaceId(send))
             .then((out) => toast(out.unconfirmed ? "Sent; the workshop has not confirmed it yet" : `${space.name}: names and steps only ${on ? "on" : "off"}`))
             .catch((error) => {
               box.checked = !on;
               toast(error.message, true);
             })
             .then(load);
-        });
+        }, { key: `names-only:${w.id}:${space.name}` }));
         return h("label", { class: "note auto-update" }, [box, ` ${space.name}`]);
       }),
     ]);
@@ -4415,8 +4429,7 @@
       h("div", { class: "item-head" }, [h("span", { class: "kind ask" }, "Update failed"), h("span", { class: "who" }, w.name), f.at ? h("span", {}, ago(f.at)) : null]),
       h("div", { class: "item-text" }, `Update to ${f.commit} failed: ${f.reason}`),
       h("div", { class: "item-does" }, "The workshop went back to the version it had and skips this commit. A newer one is tried on its own."),
-      w.online === false ? h("div", { class: "item-foot" }, "Workshop offline") : h("div", { class: "answer-foot" }, [h("button", { type: "button", class: "small", onclick: async (e) => {
-        e.target.disabled = true;
+      w.online === false ? h("div", { class: "item-foot" }, "Workshop offline") : h("div", { class: "answer-foot" }, [h("button", { type: "button", class: "small", busy: { key: `update-ack:${w.id}` }, onclick: async () => {
         try {
           await api("POST", `/api/workshops/${encodeURIComponent(w.id)}/update-ack`);
         } catch (error) {
@@ -4471,7 +4484,7 @@
     const state = Notification.permission === "granted" && subscribed === false ? "default" : Notification.permission;
     return h("div", { class: "row" }, [
       h("div", { class: "grow" }, [h("span", { class: "rank-name" }, "Notifications"), h("span", { class: "note" }, state === "granted" ? "On for this device" : state === "denied" ? "Blocked in iOS Settings > Notifications" : "Off")]),
-      state === "granted" ? h("button", { type: "button", class: "small", onclick: testPush }, "Send test") : h("button", { type: "button", class: "small primary", disabled: state === "denied", onclick: enablePush }, "Turn on"),
+      state === "granted" ? h("button", { type: "button", class: "small", busy: "Sending…", onclick: testPush }, "Send test") : h("button", { type: "button", class: "small primary", disabled: state === "denied", busy: "Turning on…", onclick: enablePush }, "Turn on"),
     ]);
   }
 
@@ -4501,17 +4514,17 @@
           h("span", { class: "note" }, p.pending ? `Waiting for approval · code ${p.pending.code}` : `Passkey · ${p.lastUsedAt ? `used ${ago(p.lastUsedAt)}` : `added ${new Date(p.createdAt).toLocaleDateString()}`}`),
         ]),
         // Approving a computer is the phone's: only if that computer shows the same code.
-        p.pending && !DESKTOP ? h("button", { type: "button", class: "small primary", onclick: () => approvePasskey(p) }, "Approve") : null,
-        p.pending || signing > 1 ? h("button", { type: "button", class: "small danger", onclick: () => removePasskey(p) }, p.pending ? "Refuse" : "Remove") : null,
+        p.pending && !DESKTOP ? h("button", { type: "button", class: "small primary", busy: { label: "Approving…", key: `passkey:${p.id}` }, onclick: () => approvePasskey(p) }, "Approve") : null,
+        p.pending || signing > 1 ? h("button", { type: "button", class: "small danger", busy: { label: p.pending ? "Refusing…" : "Removing…", key: `passkey:${p.id}` }, onclick: () => removePasskey(p) }, p.pending ? "Refuse" : "Remove") : null,
       ]))));
     }
     if (invite && Date.parse(invite.expiresAt) > Date.now()) {
       panel.append(linkRow(invite, `Invite link for another device${invite.copied ? ", copied" : ""}: one use, until ${new Date(invite.expiresAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, "Invite link copied."));
     }
     // Invite links come from the phone: on a computer a golem could read one.
-    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", busy: true, onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", busy: true, onclick: signOut }, "Sign out")]));
+    panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small", busy: "Adding…", onclick: () => registerPasskey() }, "Add a passkey"), DESKTOP ? null : h("button", { type: "button", class: "small", busy: "Making an invite…", onclick: newInvite }, "Invite a device"), h("button", { type: "button", class: "small", busy: "Signing out…", onclick: signOut }, "Sign out")]));
     // The hub's own account cannot go; on a computer a golem could press it.
-    if (me && !me.operator && !DESKTOP) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", onclick: deleteOwnAccount }, "Delete account")]));
+    if (me && !me.operator && !DESKTOP) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", busy: "Deleting…", onclick: deleteOwnAccount }, "Delete account")]));
     // An invited account is told what the hub's operator sees of it, as on its sign-up page.
     if (me && !me.operator) panel.append(h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES));
     return panel;
@@ -4540,9 +4553,9 @@
     if (said) {
       panel.append(h("p", { class: "encryption-state" }, said.line));
       const buttons = [];
-      if (said.canSetUp && !guide.length) buttons.push(h("button", { type: "button", class: "small primary", onclick: startEncryption }, "Set up encryption"));
-      if (said.canRequire) buttons.push(h("button", { type: "button", class: "small primary", onclick: () => setRequired(true) }, "Require encryption"));
-      if (said.canStop) buttons.push(h("button", { type: "button", class: "small", onclick: () => setRequired(false) }, "Stop requiring"));
+      if (said.canSetUp && !guide.length) buttons.push(h("button", { type: "button", class: "small primary", busy: { label: "Setting up…", key: "encryption" }, onclick: startEncryption }, "Set up encryption"));
+      if (said.canRequire) buttons.push(h("button", { type: "button", class: "small primary", busy: { label: "Saving…", key: "encryption" }, onclick: () => setRequired(true) }, "Require encryption"));
+      if (said.canStop) buttons.push(h("button", { type: "button", class: "small", busy: { label: "Saving…", key: "encryption" }, onclick: () => setRequired(false) }, "Stop requiring"));
       if (buttons.length) panel.append(h("div", { class: "row" }, buttons));
       if (said.held) panel.append(h("p", { class: "note" }, said.held));
       if (said.canDelete) panel.append(h("div", { class: "row" }, [h("button", { type: "button", class: "small danger", onclick: confirmDeletePlaintext }, "Delete unencrypted copies")]));
@@ -4560,7 +4573,7 @@
       h("ol", { class: "encryption-steps" }, steps.map((s) => h("li", { "data-step": s.state, "aria-current": s.state === "current" ? "step" : null }, [
         s.text,
         s.state === "todo" ? null : h("span", { class: "step-mark" }, s.state === "done" ? "Done" : "Now"),
-        s.key === "account" && canSetUp ? h("button", { type: "button", class: "small primary", onclick: startEncryption }, "Set up encryption") : null,
+        s.key === "account" && canSetUp ? h("button", { type: "button", class: "small primary", busy: { label: "Setting up…", key: "encryption" }, onclick: startEncryption }, "Set up encryption") : null,
       ]))),
     ]);
   }
@@ -4612,7 +4625,7 @@
       h("p", {}, required ? `${Enroll.older(feed.encryption) || ""} The hub deletes them for good; nothing else is touched. This cannot be undone.` : `${Enroll.status(feed?.encryption)?.held || ""} The hub deletes them for good; nothing encrypted is touched. This cannot be undone.`),
       h("div", { class: "row" }, [
         h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"),
-        h("button", { type: "button", class: "primary danger-fill", onclick: deletePlaintext }, "Delete them"),
+        h("button", { type: "button", class: "primary danger-fill", busy: { label: "Deleting older copies…", key: "delete-plaintext" }, onclick: deletePlaintext }, "Delete them"),
       ]),
     ]);
     body.querySelector(".sheet-close")?.focus({ preventScroll: true });
@@ -4776,16 +4789,16 @@
     bannerNode.hidden = true;
     const said = LicenseNotice.page(license);
     const download = `${HUB || location.origin}/download`;
-    const renewButton = said.renew ? h("button", { type: "button", class: "primary", id: "lapsed-renew", onclick: (e) => renew(e.currentTarget) }, "Renew") : null;
+    const renewButton = said.renew ? h("button", { type: "button", class: "primary", id: "lapsed-renew", busy: "Renewing…", onclick: (e) => renew(e.currentTarget) }, "Renew") : null;
     main.replaceChildren(h("div", { class: "signin lapsed-signin" }, [
       h("img", { src: "/icons/icon-192.png", alt: "" }),
       h("h2", {}, said.title),
       ...said.lines.map((line) => h("p", {}, line)),
       renewButton,
       license.stage === "refunded" ? null : h("p", { class: "note" }, ["Reinstall from ", h("a", { href: download, target: "_blank", rel: "noopener", id: "lapsed-download" }, download.replace(/^https?:\/\//, "")), ", signed in on the computer."]),
-      h("button", { type: "button", id: "lapsed-sign-out", busy: true, onclick: signOut }, "Sign out"),
+      h("button", { type: "button", id: "lapsed-sign-out", busy: "Signing out…", onclick: signOut }, "Sign out"),
       // As Settings > Account offers it: the account and what the hub holds for it, erased with Face ID.
-      !me?.operator && !DESKTOP ? h("button", { type: "button", class: "small danger", id: "lapsed-delete", onclick: deleteOwnAccount }, "Delete account") : null,
+      !me?.operator && !DESKTOP ? h("button", { type: "button", class: "small danger", id: "lapsed-delete", busy: "Deleting…", onclick: deleteOwnAccount }, "Delete account") : null,
     ]));
   }
 
@@ -4823,7 +4836,9 @@
       // A signed-in phone adding a passkey confirms with Face ID first; an invite or the setup link needs no session.
       const ask = () => api("POST", "/api/auth/register/options", { ...grant, name: deviceName() });
       const { options, challengeId } = await (grant ? ask() : withFaceId(ask));
+      passkeyStep(turn, `Waiting for ${CHECK}…`, false);
       const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: options });
+      passkeyStep(turn, "Saving the passkey…", true);
       const verify = () => api("POST", "/api/auth/register/verify", { challengeId, response, name: deviceName(), ...grant, ...(DESKTOP ? { surface: "desktop" } : {}) });
       // A desktop's check is for this one registration, so it comes after the new passkey is made.
       const verified = await (!grant && me?.strict ? withFaceId(verify) : verify());
@@ -4851,7 +4866,9 @@
     const turn = passkeyTurnStart();
     try {
       const { options, challengeId } = await api("POST", "/api/auth/login/options", DESKTOP ? { surface: "desktop", ...door } : undefined);
+      passkeyStep(turn, `Waiting for ${CHECK}…`, false);
       const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: options });
+      passkeyStep(turn, "Signing in…", true);
       await api("POST", "/api/auth/login/verify", { challengeId, response, ...(DESKTOP ? { surface: "desktop" } : {}) });
       passkeyTurnEnd(turn);
       start();
@@ -4866,13 +4883,27 @@
   // The desktop app's sign-in gate can start its own Sign in with your browser for this page (golemworks src/ui/sign-in-gate.js adds ?browser=1).
   const BROWSER_SIGN_IN = DESKTOP && new URLSearchParams(location.search).get("browser") === "1";
 
-  /** A press begins: its error from before goes, and the card says it waits for the passkey check. */
+  let signInHold = null; // unlocks the sign-in card (busyBox.hold) once its hub call ends
+
+  /** A press begins: its error from before goes, and the card says it is reaching the hub, taking no taps until it answers. */
   function passkeyTurnStart() {
     passkeyTurn += 1;
     signInProblem(null);
-    const waiting = main.querySelector(".signin .signin-waiting");
-    if (waiting) waiting.hidden = false;
+    passkeyStep(passkeyTurn, "Contacting Golemworks…", true);
     return passkeyTurn;
+  }
+
+  /** What the newest press waits on, under the buttons (words null: nothing). locked: the card takes no taps (a hub call); while the passkey prompt is up it does, so a newer press can end one stuck there. */
+  function passkeyStep(turn, words, locked) {
+    if (turn !== passkeyTurn) return;
+    const card = main.querySelector(".signin");
+    const waiting = card?.querySelector(".signin-waiting");
+    if (waiting) {
+      waiting.hidden = !words;
+      if (words) waiting.textContent = words;
+    }
+    signInHold?.();
+    signInHold = locked && card ? busyBox.hold(card) : null;
   }
 
   /** A press ended: an older press another one replaced shows nothing; the newest shows why it failed, in plain words. */
@@ -4880,8 +4911,7 @@
     // The desktop app keeps this line in its desktop.log (golemworks src/electron/hub-view.js): the error's name and words, nothing of the request.
     if (error && DESKTOP) console.warn(`[golemworks sign-in] passkey ${kind} ${turn === passkeyTurn ? "failed" : "replaced by a newer press"}: ${error?.cause?.name || error?.name || "Error"}: ${String(error?.cause?.message || error?.message || "").slice(0, 200)}`);
     if (turn !== passkeyTurn) return;
-    const waiting = main.querySelector(".signin .signin-waiting");
-    if (waiting) waiting.hidden = true;
+    passkeyStep(turn, null, false);
     if (error) signInProblem(passkeyWords(error, kind));
   }
 
@@ -4922,7 +4952,7 @@
     const when = new Date(ban.at);
     const message = h("textarea", { id: "appeal-message", maxlength: "1000", rows: "5", placeholder: "Why should this account be restored?", "aria-label": "Your appeal" });
     const result = h("p", { class: "error", role: "status", id: "appeal-result" });
-    const send = h("button", { type: "button", class: "primary", id: "appeal-send", onclick: () => submit() }, "Send appeal");
+    const send = h("button", { type: "button", class: "primary", id: "appeal-send", busy: "Sending…", onclick: () => submit() }, "Send appeal");
     const submit = async () => {
       send.disabled = true;
       result.className = "error";
@@ -4974,10 +5004,11 @@
       grant?.signup ? h("p", { class: "note", id: "operator-sees" }, OPERATOR_SEES) : null,
       handoff && !grant ? h("p", { class: "note", id: "handoff-waiting" }, "The Golemworks app on this computer is waiting: sign in here, then sign it in.") : null,
       button,
-      DESKTOP && !grant ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
+      // A Mac's app has no passkey of its own (golemworks sign-in-gate.js): Add this computer would wait on Touch ID forever there (G-1469), so Sign in with your browser is its way in.
+      DESKTOP && !grant && !MAC ? h("button", { type: "button", onclick: addComputer }, "Add this computer") : null,
       h("p", { class: "note signin-waiting", role: "status", hidden: true }, `Waiting for ${CHECK}…`),
       signInProblemBox(),
-      DESKTOP && !grant ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
+      DESKTOP && !grant && !MAC ? h("p", { class: "note" }, `No passkey on this computer yet? Add this computer: ${CHECK} makes one here, and Mobile approves it.`) : null,
       siteHomeLink(grant) ? h("p", { class: "note new-here" }, ["New here? ", h("a", { href: "/" }, "See what Golemworks does")]) : null,
     ]));
   }
@@ -4998,7 +5029,7 @@
     document.querySelector(".brand-mark").hidden = false;
     const note = h("p", { class: "error", role: "status" });
     // Signed in to another account than the computer's: sign out here and sign in to that one, keeping the ask.
-    const signOut = h("button", { type: "button", id: "handoff-sign-out", hidden: true, onclick: () => api("POST", "/api/auth/logout", {}).catch(() => {}).then(() => start()) }, "Sign out");
+    const signOut = h("button", { type: "button", id: "handoff-sign-out", hidden: true, busy: "Signing out…", onclick: () => api("POST", "/api/auth/logout", {}).catch(() => {}).then(() => start()) }, "Sign out");
     const ask = () => api("POST", "/api/auth/handoff/approve", { challenge: handoff.challenge, ...(handoff.door ? { door: handoff.door } : {}) });
     const key = `handoff:${handoff.challenge}`;
     const approve = async () => {
@@ -5024,7 +5055,7 @@
         send.disabled = false;
       }
     };
-    const send = h("button", { type: "button", class: "primary", id: "handoff-approve", onclick: approve }, "Sign in the app");
+    const send = h("button", { type: "button", class: "primary", id: "handoff-approve", busy: "Signing the app in…", onclick: approve }, "Sign in the app");
     main.replaceChildren(h("div", { class: "signin handoff" }, [
       h("img", { src: "/icons/icon-192.png", alt: "" }),
       h("h2", {}, "Sign in the Golemworks app"),
@@ -5051,7 +5082,9 @@
     const turn = passkeyTurnStart();
     try {
       const { options, challengeId } = await api("POST", "/api/auth/desktop/options", { ...door, name: deviceName() });
+      passkeyStep(turn, `Waiting for ${CHECK}…`, false);
       const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: options });
+      passkeyStep(turn, "Saving…", true);
       const { code, expiresAt } = await api("POST", "/api/auth/desktop/verify", { challengeId, response, name: deviceName(), ...door });
       passkeyTurnEnd(turn);
       main.querySelector(".signin").replaceChildren(
@@ -5161,9 +5194,9 @@
       item.namesOnly ? h("div", { class: "card-status" }, "Names only: open it on the desktop") : null,
       item.state === "failed" && item.error ? h("div", { class: "card-attention" }, item.error) : null,
       gone ? null : h("div", { class: "row artifact-actions" }, [
-        item.pinnable ? h("button", { type: "button", class: "small artifact-pin", "aria-pressed": item.pinnedAt ? "true" : "false", onclick: (e) => pin(w, item, !item.pinnedAt, e.currentTarget) }, item.pinnedAt ? "Unpin" : "Pin") : null,
+        item.pinnable ? h("button", { type: "button", class: "small artifact-pin", "aria-pressed": item.pinnedAt ? "true" : "false", busy: { label: item.pinnedAt ? "Unpinning…" : "Pinning…", key: `pin:${w.id}:${item.id}` }, onclick: () => pin(w, item, !item.pinnedAt) }, item.pinnedAt ? "Unpin" : "Pin") : null,
         !item.state || item.state === "failed" ? h("button", { type: "button", class: "small danger", onclick: () => confirmMark(w, item) }, item.state === "failed" ? "Try again" : "Mark for deletion") : null,
-        item.state === "marked" ? h("button", { type: "button", class: "small", onclick: () => unmark(w, item) }, "Unmark") : null,
+        item.state === "marked" ? h("button", { type: "button", class: "small", busy: { label: "Unmarking…", key: `mark:${w.id}:${item.id}` }, onclick: () => unmark(w, item) }, "Unmark") : null,
       ]),
     ]);
   }
@@ -5209,7 +5242,7 @@
       h("p", {}, `${what} This cannot be undone once it runs; until then you can unmark it.`),
       h("div", { class: "row" }, [
         h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"),
-        h("button", { type: "button", class: "primary danger-fill", onclick: () => mark(w, item) }, "Mark for deletion"),
+        h("button", { type: "button", class: "primary danger-fill", busy: { label: "Marking…", key: `mark:${w.id}:${item.id}` }, onclick: () => mark(w, item) }, "Mark for deletion"),
       ]),
     ]);
     body.querySelector(".sheet-close")?.focus({ preventScroll: true });
@@ -5230,9 +5263,8 @@
     loadArtifacts();
   }
 
-  async function pin(w, item, pinned, button) {
-    // One tap at a time: a second before the answer would act on the old pin.
-    if (button) button.disabled = true;
+  /** One tap at a time (its busy key): a second before the answer would act on the old pin. */
+  async function pin(w, item, pinned) {
     try {
       const out = await api("POST", `/api/artifacts/${encodeURIComponent(w.id)}/${item.id}/${pinned ? "pin" : "unpin"}`, {});
       item.pinnedAt = out.pinnedAt;
@@ -5309,21 +5341,21 @@
     const meta = [item.workshop, item.workspace, item.golem && item.golem !== item.title ? item.golem : null].filter(Boolean).join(" · ");
     const actions = [];
     if (item.paneId && item.workshopId) actions.push(h("a", { class: "button small", href: `#fleet&golem=${encodeURIComponent(`${item.workshopId}/${item.paneId}`)}&sheet=1` }, item.kind === "gate" ? "Approve or hold" : "Answer"));
-    if (item.kind === "task" || item.kind === "proposed") actions.push(h("button", { type: "button", class: "small", onclick: () => waitingTask(item, { status: "done" }, "Done") }, item.kind === "proposed" ? "Confirm done" : "Done"));
+    if (item.kind === "task" || item.kind === "proposed") actions.push(h("button", { type: "button", class: "small", busy: { label: "Saving…", key: `waiting:${item.workshopId || ""}:${item.id}:done` }, onclick: () => waitingTask(item, { status: "done" }, "Done") }, item.kind === "proposed" ? "Confirm done" : "Done"));
     if (item.kind === "followup") {
-      actions.push(h("button", { type: "button", class: "small", onclick: () => waitingTask(item, { status: "done" }, "Done") }, "Done"));
-      actions.push(h("button", { type: "button", class: "small", onclick: () => waitingTask(item, { waitingOn: { person: item.person, followUp: plusDays(3) } }, "Snoozed 3 days") }, "Snooze 3 days"));
+      actions.push(h("button", { type: "button", class: "small", busy: { label: "Saving…", key: `waiting:${item.workshopId || ""}:${item.id}:done` }, onclick: () => waitingTask(item, { status: "done" }, "Done") }, "Done"));
+      actions.push(h("button", { type: "button", class: "small", busy: { label: "Snoozing…", key: `waiting:${item.workshopId || ""}:${item.id}:waitingOn` }, onclick: () => waitingTask(item, { waitingOn: { person: item.person, followUp: plusDays(3) } }, "Snoozed 3 days") }, "Snooze 3 days"));
     }
     // Approve, OK to merge: the merge OK for the head commit this card shows; the workshop refuses it when the PR has newer commits.
     const approval = item.kind === "pr" ? item.approval : null;
     const approvedHere = approval && approval.head === item.head;
     if (item.kind === "pr" && item.postId && item.head && !approvedHere) {
-      actions.push(h("button", { type: "button", class: "small primary waiting-approve", onclick: () => answerPost(item, { decision: "approve", head: item.head }) }, `${approval ? "Approve again" : "Approve"}, OK to merge (${item.head.slice(0, 12)})`));
+      actions.push(h("button", { type: "button", class: "small primary waiting-approve", busy: { label: "Approving…", key: `waiting:${item.workshopId || ""}:${item.id}:approve` }, onclick: () => answerPost(item, { decision: "approve", head: item.head }) }, `${approval ? "Approve again" : "Approve"}, OK to merge (${item.head.slice(0, 12)})`));
     }
     if (item.postId) {
-      for (const [i, option] of item.options.entries()) actions.push(h("button", { type: "button", class: "small", onclick: () => answerPost(item, { option: i }) }, option));
+      for (const [i, option] of item.options.entries()) actions.push(h("button", { type: "button", class: "small", busy: { label: "Sending…", key: `waiting:${item.workshopId || ""}:${item.id}:option:${i}` }, onclick: () => answerPost(item, { option: i }) }, option));
       actions.push(h("button", { type: "button", class: "small", onclick: () => replyPost(item) }, "Reply"));
-      actions.push(h("button", { type: "button", class: "small", onclick: () => answerPost(item, { decision: "dismiss" }) }, "Dismiss"));
+      actions.push(h("button", { type: "button", class: "small", busy: { label: "Dismissing…", key: `waiting:${item.workshopId || ""}:${item.id}:dismiss` }, onclick: () => answerPost(item, { decision: "dismiss" }) }, "Dismiss"));
     }
     return h("div", { class: `card waiting${item.priority === "urgent" ? " attention" : ""}`, "data-kind": item.kind }, [
       h("div", { class: "card-top" }, [h("span", { class: "card-name" }, item.title), h("span", { class: "tag waiting-kind", "data-kind": item.kind }, KIND_TEXT[item.kind] || item.kind)]),
@@ -5374,7 +5406,7 @@
       h("h2", { id: "sheet-title" }, item.title),
       h("p", {}, item.ask),
       box,
-      h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary", onclick: () => box.value.trim() && answerPost(item, { text: box.value.trim() }) }, "Send")]),
+      h("div", { class: "row" }, [h("button", { type: "button", class: "sheet-close", onclick: closeSheet }, "Cancel"), h("button", { type: "button", class: "primary", busy: { label: "Sending…", key: `waiting:${item.workshopId || ""}:${item.id}:text` }, onclick: () => box.value.trim() && answerPost(item, { text: box.value.trim() }) }, "Send")]),
     ]);
     body.querySelector("textarea")?.focus({ preventScroll: true });
   }
@@ -5521,7 +5553,7 @@
         taskMeta(task) ? h("div", { class: "card-meta" }, taskMeta(task)) : null,
         task.proposedDone ? h("div", { class: "card-status" }, `${task.proposedDone.by} says done`) : null,
       ]),
-      closed && !mailLink(task) ? null : h("div", { class: "row task-actions" }, [closed ? null : h("button", { type: "button", class: "small", onclick: () => setTask(task, { status: "done" }, "Done") }, task.proposedDone ? "Confirm done" : "Done"), mailLink(task)]),
+      closed && !mailLink(task) ? null : h("div", { class: "row task-actions" }, [closed ? null : h("button", { type: "button", class: "small", busy: { label: "Saving…", key: `task:${task.id}` }, onclick: () => setTask(task, { status: "done" }, "Done") }, task.proposedDone ? "Confirm done" : "Done"), mailLink(task)]),
     ]);
   }
 
@@ -5589,7 +5621,7 @@
     const extra = [];
     if (task && mailLink(task)) extra.push(h("div", { class: "row" }, [mailLink(task)]));
     if (task?.proposedDone) extra.push(h("p", { class: "task-proposal" }, `${task.proposedDone.by} says it is done: ${task.proposedDone.evidence}`));
-    if (task && !task.golem && shops.length) extra.push(h("button", { type: "button", class: "primary task-start", onclick: () => startTask(task) }, `Start golem on ${shops[0].name}`));
+    if (task && !task.golem && shops.length) extra.push(h("button", { type: "button", class: "primary task-start", busy: { label: "Starting…", key: `task-start:${task.id}` }, onclick: () => startTask(task) }, `Start golem on ${shops[0].name}`));
     else if (task && !task.golem && !CLOSED.includes(task.status)) extra.push(h("p", { class: "note" }, `No online workshop has the ${task.workspace || "General"} workspace to start a golem in.`));
     showSheet([head, ...extra, form]);
   }
@@ -5730,7 +5762,7 @@
     // reply: a push about a reply in a Chat thread opens that thread over the chat; seq: the Overlord's message it is about, scrolled to and marked.
     if (params.get("golem")) focus = { key: params.get("golem"), sheet: params.get("sheet") === "1", ask: params.get("ask"), said: params.get("said"), reply: params.get("reply"), seq: params.get("seq") };
     closeSheet();
-    // Report a bug always opens on Bug, whatever kind was picked on Account before.
+    // Send feedback always opens on Bug, whatever kind was picked on Account before.
     if (DESKTOP_REPORT || (settingsPage === "report" && was !== "report")) requestForm?.bug();
     if (screen === "start") startStep = GetStarted.STEPS.some((s) => s.key === sub) ? sub : GetStarted.STEPS[0].key;
     else startHere = false;
@@ -5795,7 +5827,7 @@
     // The desktop's golem motion: one-off effects re-render the Fleet; nothing moves while the app is hidden.
     if (hasGolems() && !golemsStarted) {
       golemsStarted = true;
-      Golems.start({ render: () => screen !== "overlords" && quietRender(), t: (key) => key });
+      Golems.start({ render: () => screen !== "overlords" && quietRender(), t: (key) => MERGED_TERMS[key] || key, merges: openMerged });
     }
     tabs.hidden = DESKTOP;
     route();

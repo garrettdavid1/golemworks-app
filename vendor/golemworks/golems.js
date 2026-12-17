@@ -1,5 +1,6 @@
 "use strict";
 // Golems on the Board (docs/architecture.md "Golem animations"); the art is GolemArt. Rebuilt cards carry on mid-motion via --clock and --fx-<kind>.
+// biome-ignore lint/correctness/noUnusedVariables: a page global; app.js and the other scripts index.html loads use it
 const Golems = (() => {
   const reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
   const reduced = () => reducedQuery.matches;
@@ -15,6 +16,7 @@ const Golems = (() => {
   let observer = null;
   let rerender = () => {};
   let term = (key) => key;
+  let openMerges = () => {};
 
   // ---------- the figure ----------
 
@@ -77,8 +79,9 @@ const Golems = (() => {
   const needsYou = (pane) => pane.state === "blocked" || Boolean(pane.attention);
 
   /** A state push: launch, done, turn-to-face-you and crumble effects, and a ghost card for a golem that left the Board (already closed). */
-  function observe(previous, next, { wasLoaded, onBoard, order }) {
-    if (!wasLoaded || reduced()) return;
+  function observe(previous, next, { wasLoaded, late = false, onBoard, order }) {
+    // Hidden, or a push that queued while the window stalled: nobody saw the change happen, and its effect would play long after the fact.
+    if (!wasLoaded || reduced() || late || document.hidden) return;
     const now = performance.now();
     const golems = (panes) => new Map(panes.filter((pane) => pane.kind === "claude").map((pane) => [pane.id, pane]));
     const before = golems(previous);
@@ -128,13 +131,14 @@ const Golems = (() => {
     card.append(avatar(pane.role === "orchestrator"), main);
     if (pane.role === "orchestrator" && card.classList.contains("card") && !ghost) {
       orchestrator = pane.name;
-      card.append(mergedBlock(activeEffects(pane.name, now).some(([kind]) => kind === "grow")));
+      card.append(mergedBlock(activeEffects(pane.name, now).some(([kind]) => kind === "grow"), pane));
     }
     card.classList.add("has-golem");
     // Each golem keeps its own phase, so two working golems never swing in step.
     const phase = [...pane.name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 0) * 7;
     card.style.setProperty("--clock", `${-Math.round(now + phase)}ms`);
     card.golemPhase = phase;
+    card.golemBuilt = now;
     card.golemName = pane.name;
     const running = activeEffects(pane.name, now);
     for (const [kind, effect] of running) {
@@ -171,7 +175,9 @@ const Golems = (() => {
         if (!name) continue;
         if (entry.isIntersecting) offscreen.delete(name);
         else offscreen.add(name);
+        const back = entry.isIntersecting && entry.target.classList.contains("offscreen");
         entry.target.classList.toggle("offscreen", !entry.isIntersecting);
+        if (back) rejoin([entry.target]);
       }
     });
     observer.disconnect();
@@ -250,19 +256,29 @@ const Golems = (() => {
   // ---------- Merged today, on the Orchestrator's card ----------
 
   let merges = [];
+  let mergesKnown = true; // false until golemd has heard from GitHub: the count shows "?", never a confident 0
   const flying = new Set(); // PRs whose crystal is still in the air: counted once it lands
   const growing = new Set(); // merged PRs with no flight whose crystal grows once the state counts them
-  let orchestrator = null; // the Orchestrator's name, whose card holds the cluster
+  let orchestrator = null; // the Overlord's name, whose card holds the cluster
   let midnight = null;
 
-  /** The Orchestrator card's cluster and today's count; its newest crystal grows in while the card's grow effect runs. */
-  function mergedBlock(grows) {
-    const count = MergedToday.mergedToday(merges, new Date(), flying).length;
-    const block = document.createElement("div");
+  /** The Orchestrator card's cluster and today's count, a button that opens the Merged today list; its newest crystal grows in while the card's grow effect runs. A pane with its own merged list (Mobile, one per workshop) counts that one. */
+  function mergedBlock(grows, pane) {
+    const own = Array.isArray(pane?.merged);
+    const count = MergedToday.mergedToday(own ? pane.merged : merges, new Date(), flying).length;
+    const known = own ? pane.mergedKnown !== false : mergesKnown;
+    const block = document.createElement("button");
+    block.type = "button";
     block.className = "golem-merged";
-    block.title = `${count} ${term("mergedTodayCount")}`;
+    if (own) block.dataset.source = "pane";
+    block.title = `${known ? `${count} ${term("mergedTodayCount")}` : term("mergedTodayUnknown")}. ${term("mergedListOpen")}`;
+    // The card opens its golem on a click or Enter: the count's own click opens the list instead.
+    block.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openMerges(pane);
+    });
     block.innerHTML = `<div class="merged-cluster" aria-hidden="true">${GolemArt.cluster(count, { grow: grows && !reduced() })}</div><div class="merged-text"><span class="merged-count"></span><span class="merged-label"></span></div>`;
-    block.querySelector(".merged-count").textContent = String(count);
+    block.querySelector(".merged-count").textContent = known ? String(count) : "?";
     block.querySelector(".merged-label").textContent = term("mergedToday");
     return block;
   }
@@ -272,9 +288,10 @@ const Golems = (() => {
     rerender();
   }
 
-  /** The state's recent merges ({ pr, golem, at }); the count is today's, in local time, and starts over at midnight. */
-  function setMerges(list) {
+  /** The state's recent merges ({ pr, golem, at }); the count is today's, in local time, and starts over at midnight. known false: golemd has no answer from GitHub yet. */
+  function setMerges(list, known = true) {
     merges = Array.isArray(list) ? list : [];
+    mergesKnown = known !== false;
     if (MergedToday.mergedToday(merges).some((merge) => growing.delete(merge.pr)) && orchestrator && !reduced()) addEffect(orchestrator, "grow", performance.now());
     clearTimeout(midnight);
     midnight = setTimeout(() => rerender(), MergedToday.msToMidnight() + 1000);
@@ -327,20 +344,43 @@ const Golems = (() => {
     return {};
   }
 
+  // ---------- back on the shared clock ----------
+
+  /** Loops that stood still (held, or the card off screen) go on from where the golem's clock is now, not where they stopped; a rebuilt card starts there too, so none jumps ahead later. */
+  function rejoin(cards, now = performance.now()) {
+    for (const card of cards) {
+      if (card.golemBuilt === undefined) continue;
+      // --clock is -(built + phase): a loop's current time since the card was built puts it at now + phase.
+      for (const animation of card.getAnimations({ subtree: true })) {
+        if (animation.effect?.getComputedTiming().iterations !== Infinity) continue;
+        const at = (time) => (animation.currentTime = time - card.golemBuilt);
+        at(now);
+        // A loop that was paused starts at the next frame, which comes late after the window was hidden (130 ms measured): set it again once it runs.
+        animation.ready?.then(() => at(performance.now())).catch(() => {});
+      }
+    }
+  }
+
   // ---------- page-wide ----------
 
   // Loops stand still while nobody is looking: each one makes the compositor draw every display frame (golems.css motion-hold).
   const IDLE_MS = 60000;
   const motionHeld = ({ hidden, focused, idleMs }) => hidden || !focused || idleMs >= IDLE_MS;
 
-  function start({ render, t }) {
+  function start({ render, t, merges: open }) {
     rerender = render;
     term = t;
+    if (open) openMerges = open;
     let lastInput = performance.now();
     let wake = null;
     const hold = () => {
       const idleMs = performance.now() - lastInput;
+      const wasHeld = held();
       document.body.classList.toggle("motion-hold", motionHeld({ hidden: document.hidden, focused: document.hasFocus(), idleMs }));
+      if (wasHeld && !held()) {
+        rejoin(document.querySelectorAll(".has-golem:not(.offscreen)"));
+        turnAll();
+      }
       clearTimeout(wake);
       if (idleMs < IDLE_MS) wake = setTimeout(hold, IDLE_MS - idleMs + 50);
     };
@@ -358,5 +398,5 @@ const Golems = (() => {
     setInterval(turnAll, TURN_TICK_MS);
   }
 
-  return { start, facing, observe, withGhosts, decorate, watchBoard, spark, merged, setMerges, stepVein, motionHeld, IDLE_MS, EFFECT_MS };
+  return { start, rejoin, facing, observe, withGhosts, decorate, watchBoard, spark, merged, setMerges, stepVein, motionHeld, IDLE_MS, EFFECT_MS };
 })();

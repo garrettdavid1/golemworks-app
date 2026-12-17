@@ -431,19 +431,19 @@
       const removeOne = (d) => {
         const what = d.kind === "workshop" ? `the computer "${d.name}" (it is unpaired and must be paired again)` : `"${d.name}"`;
         if (!confirm(`Remove ${what}? It keeps what it already saw, but can't read anything new.`)) return;
-        enrollment.remove(d.id, withFaceId).then(() => done(`Removed "${d.name}"`), fail);
+        return enrollment.remove(d.id, withFaceId).then(() => done(`Removed "${d.name}"`), fail);
       };
       const resetAll = () => {
         if (!confirm(START_OVER)) return;
-        enrollment.reset(withFaceId).then(() => (onReset(), done("Started over: approve each computer and Mobile device as it asks, checking the code matches on both screens")), fail);
+        return enrollment.reset(withFaceId).then(() => (onReset(), done("Started over: approve each computer and Mobile device as it asks, checking the code matches on both screens")), fail);
       };
       return h("div", { class: "stack", "data-devices": true }, [
         label ? h("span", { class: "rank-name" }, "Your devices") : null,
         h("ul", { class: "list" }, view.devices.map((d) => h("li", {}, [
           h("div", { class: "grow" }, [h("span", { class: "rank-name" }, d.name), h("span", { class: "note" }, [d.kind === "workshop" ? "Computer" : "Mobile", d.mine ? "this device" : null, d.lastSeenAt ? `last seen ${seen(d.lastSeenAt)}` : d.signedInAt ? `signed in ${seen(d.signedInAt)}` : null].filter(Boolean).join(" · "))]),
-          d.removable ? h("button", { type: "button", class: "small danger", onclick: () => removeOne(d) }, "Remove") : null,
+          d.removable ? h("button", { type: "button", class: "small danger", busy: { label: "Removing…", key: `device:${d.id}` }, onclick: () => removeOne(d) }, "Remove") : null,
         ]))),
-        h("div", { class: "row" }, [h("span", { class: "note grow" }, "Lost all your devices?"), h("button", { type: "button", class: "small danger", onclick: resetAll }, "Start over")]),
+        h("div", { class: "row" }, [h("span", { class: "note grow" }, "Lost all your devices?"), h("button", { type: "button", class: "small danger", busy: { label: "Starting over…", key: "devices-reset" }, onclick: resetAll }, "Start over")]),
       ]);
     }
     // view: Settings' steps and the banner read where enrollment stands; reopen: the banner's Continue shows the current step's sheet again.

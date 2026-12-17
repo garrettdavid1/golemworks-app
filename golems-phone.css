@@ -43,5 +43,6 @@
 @media (prefers-reduced-motion: reduce) { .loading-shard, .splash-crystal { animation: none; } .splash { transition: none; } }
 body.motion-hold .loading-shard { animation-play-state: paused; }
 
-/* The desktop's Merged today cluster on the Orchestrator's card: the hub has no merge data, so the phone leaves it out. */
-.golem-merged { display: none; }
+/* The desktop's Merged today cluster on the Overlord's card, shown only when its workshop sent its merges (golems.js marks it data-source="pane"). */
+.golem-merged:not([data-source="pane"]) { display: none; }
+.sheet .merged-list { max-height: none; }

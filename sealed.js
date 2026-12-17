@@ -72,6 +72,30 @@
   // As src/artifacts.js: the only links an opened Artifacts list may carry.
   const ARTIFACT_URL = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]{8,80}$/;
   const list = (value) => (Array.isArray(value) ? value : []);
+  const flat = (value, max) => {
+    if (typeof value !== "string") return null;
+    const one = value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+    if (!one) return null;
+    return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+  };
+
+  /** One merged PR from a sealed summary, by src/summary.js cleanMerge's rules: the hub cannot read it, so the phone checks it here. */
+  function cleanMerge(merge) {
+    const repo = typeof merge?.repo === "string" && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(merge.repo) ? merge.repo : null;
+    const number = Number.isInteger(merge?.number) && merge.number > 0 ? merge.number : null;
+    const at = typeof merge?.at === "string" && !Number.isNaN(Date.parse(merge.at)) ? new Date(merge.at).toISOString() : null;
+    if (!repo || !number || !at) return null;
+    const score = (g) => (Number.isInteger(g?.score) && g.score >= 1 && g.score <= 5 && flat(g.name, 40) ? { name: flat(g.name, 40), score: g.score } : null);
+    const grades = list(merge.grades).slice(0, 6).map(score).filter(Boolean);
+    const account = typeof merge.account === "string" && !/\S@\S/.test(merge.account) ? flat(merge.account, 30) : null;
+    return { pr: `${repo}#${number}`, url: `https://github.com/${repo}/pull/${number}`, repo, number, at, title: flat(merge.title, 200), workspace: flat(merge.workspace, 80), account, grades: grades.length ? grades : null };
+  }
+
+  /** Mobile's Merged today from a sealed summary: null when it sends none. */
+  function cleanMerged(merged) {
+    if (!merged || typeof merged !== "object" || !Array.isArray(merged.merges)) return null;
+    return { known: merged.known !== false, merges: merged.merges.slice(0, 60).map(cleanMerge).filter(Boolean) };
+  }
 
   /** E: GolemworksE2E; loadKeys: async () => keys or null; storage: localStorage, keeping each record's newest seq so an older copy is caught after a reload. */
   function create({ E, loadKeys, storage = null, now = () => Date.now() }) {
@@ -167,6 +191,7 @@
           standby: list(s.standby),
           routines: list(s.routines),
           completed: list(s.completed),
+          merged: cleanMerged(s.merged),
           workspaces: s.workspaces ?? null,
           waiting: list(s.waiting),
           // The Later list (questions set aside); null from a golemd without Later.
@@ -327,5 +352,5 @@
     return { feed, history, quiet, commands, projects, stats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
   }
 
-  return { create, sections, fromTasks, withTasks };
+  return { create, sections, fromTasks, withTasks, cleanMerged };
 });

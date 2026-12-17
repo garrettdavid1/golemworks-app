@@ -82,7 +82,7 @@
     {
       "topic": "requests",
       "title": "Requests",
-      "name": "Report a bug",
+      "name": "Send feedback",
       "line": "Send a bug, an idea or a question to the person who runs your hub.",
       "show": "#settings settings-report"
     }

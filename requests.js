@@ -12,7 +12,7 @@
     { id: "other", label: "Other", fields: [["message", "Your message"]] },
   ];
   const MAX_FIELD = 4000;
-  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "More", start: "Set up your computer", report: "Report a bug" };
+  const SCREENS = { fleet: "Fleet", tasks: "Tasks", waiting: "Waiting on you", artifacts: "Artifacts", overlords: "More", start: "Set up your computer", report: "Send feedback" };
 
   /** The form's state lives here, so a re-render keeps what was typed. api(method, path, body); rerender() redraws the page. */
   function create({ h, api, desktop = false, build = "dev", lastScreen = () => null, rerender = () => {}, operator = () => false }) {
@@ -60,7 +60,7 @@
       ].filter(Boolean));
     }
 
-    /** The panel for Settings > Account and Report a bug. */
+    /** The panel for Settings > Account and Send feedback. */
     function panel() {
       const type = typeOf();
       const picker = h("div", { class: "segmented", role: "group", "aria-label": "Kind of request" }, TYPES.map((t) => h("button", { type: "button", class: "small", "aria-pressed": String(t.id === state.type), disabled: state.busy, onclick: () => pick(t.id) }, t.label)));
@@ -79,7 +79,7 @@
       const sent = state.sent ? h("p", { class: "note", role: "status" }, `${state.sent.type} #${state.sent.number} sent. Thank you.`) : null;
       const error = state.error ? h("p", { class: "error", role: "alert" }, state.error) : null;
       return h("form", { class: "panel stack request-form", onsubmit: send }, [
-        h("p", { class: "note" }, operator() ? "A bug, an idea or a question. It is filed as you write it in your hub's requests repository, and your Overlord hears of it." : "A bug, an idea or a question for the person who runs this hub. It goes to them as you write it."),
+        h("p", { class: "note" }, operator() ? "A bug, a feature idea, a question or anything else: ideas are welcome. It is filed as you write it in your hub's requests repository, and your Overlord hears of it." : "A bug, a feature idea, a question or anything else for the person who runs this hub. Ideas are welcome. It goes to them as you write it."),
         picker,
         ...boxes,
         security,

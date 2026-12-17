@@ -1,7 +1,7 @@
 {
-  "commit": "6dfee3361ce8b2005f160eac041e95822fe54aaa",
-  "branch": "main",
-  "copiedAt": "2026-11-27T14:13:47.723Z",
+  "commit": "4d20753dc9c00c8afc868e09ebd952cb2c1bce66",
+  "branch": "golemworks-merged-today-list",
+  "copiedAt": "2026-12-16T16:10:15.053Z",
   "files": [
     "src/ui/golems.js",
     "src/ui/golems.css",

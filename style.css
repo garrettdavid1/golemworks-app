@@ -67,10 +67,18 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 button.danger { color: var(--blocked); }
 button.small { min-height: 36px; padding: 6px 12px; font-size: 0.875rem; }
 button:disabled { opacity: 0.5; }
-/* Working (app.js busyWhile): a small spinning ring before the label, the button at full color so it reads as busy, not off. */
+/* Working (public/busy.js): a small spinning ring before the label, the button at full color so it reads as busy, not off. */
 button[data-busy]:not(.chat-send) { opacity: 0.85; cursor: progress; }
 button[data-busy]:not(.chat-send)::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: chat-mic-spin 0.8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { button[data-busy]:not(.chat-send)::before { animation: none; } }
+/* The row, card or sheet a working tap acts on (public/busy.js): a little faded and taking no taps until the hub answers; the working button stays at full color. */
+[data-locked] { cursor: progress; }
+[data-locked] :is(button, input, select, textarea, a):not([data-busy]) { opacity: 0.55; pointer-events: none; }
+/* A working tap whose button went with its sheet: one line above the tab bar until it ends. */
+.busy-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(76px, calc(env(safe-area-inset-bottom) + 76px - var(--frame-short, 0px))); z-index: 30; padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-raised); color: var(--text); font-size: 0.875rem; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.busy-pill::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: chat-mic-spin 0.8s linear infinite; }
+.busy-pill[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .busy-pill::before { animation: none; } }
 /* Form controls: one look for every field, select and textarea; :where() keeps it at zero specificity so a screen's own class sets only size or layout. */
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"]), select, textarea) {
   box-sizing: border-box; max-width: 100%; font: inherit; font-size: max(16px, 1rem); color: var(--text);
