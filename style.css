@@ -170,7 +170,8 @@ h2.group .where { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .ask-about { margin: 0; font-size: 0.875rem; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 .ask-about.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .ask-about-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.ask-about-more { min-height: 32px; padding: 2px 10px; font-size: 0.8125rem; color: var(--accent); background: none; border-color: transparent; }
+.ask-about-more { min-height: 32px; padding: 2px 12px; font-size: 0.8125rem; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid var(--accent); border-radius: 999px; }
+.ask-about-more[hidden] { display: none; }
 .option.pick.has-context { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border-radius: 12px; text-align: left; }
 .option.pick.recommended { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .option-label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -509,6 +510,8 @@ a.artifact-title, button.artifact-title.link { color: var(--accent); text-decora
 button.artifact-title.link { background: none; border: none; padding: 0; min-height: 0; text-align: left; font-weight: 700; }
 .card.artifact.gone .artifact-title { color: var(--muted); text-decoration: line-through; }
 .artifact-state { background: var(--panel); color: var(--muted); border: 1px solid var(--border); }
+/* The Claude account an artifact link was published from, beside the link (public/artifact-accounts.js). */
+.artifact-account { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.75rem; line-height: 1.4; font-weight: normal; white-space: nowrap; vertical-align: baseline; color: var(--muted); border: 1px solid var(--border); background: var(--panel); user-select: none; }
 .artifact-state[data-state="marked"] { color: var(--waiting); border-color: currentColor; }
 .artifact-state[data-state="deleting"] { color: var(--accent); border-color: currentColor; }
 .artifact-state[data-state="failed"] { color: var(--blocked); border-color: currentColor; }
@@ -923,7 +926,9 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .stats-line-0 { stroke: var(--accent); }
 .stats-line-1 { stroke: var(--working); }
 .stats-line-2 { stroke: var(--ask); }
-.stats-dot { fill: var(--accent); opacity: 0.45; }
+.stats-dot { fill: var(--working); }
+.stats-tip .stats-tip-line { color: var(--accent); }
+.stats-tip .stats-tip-dot { color: var(--working); }
 .stats-target { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; }
 .stats-marker { stroke: var(--waiting); stroke-width: 1.5; opacity: 0.8; }
 .stats-marker.dashed { stroke-dasharray: 5 4; }

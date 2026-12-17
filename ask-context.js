@@ -57,17 +57,64 @@ const AskContext = (() => {
   /** Whether to offer Ask for context: a bare ask answerable here, and not a sealed workshop's terminal menu. */
   const offers = (ask, { answerable, sealed }) => ask?.bare === true && Boolean(answerable) && !(sealed && MENU_KINDS.has(ask.kind));
 
-  /** What the question is about, under it: two lines, with More when it is long. */
-  function about(h, text) {
+  /** Lines a clamped text hides past the shown ones, from its full height and line height in px; null when not laid out yet. */
+  function hiddenLines(height, lineHeight, shown) {
+    if (!(height > 0) || !(lineHeight > 0)) return null;
+    return Math.max(0, Math.round(height / lineHeight) - shown);
+  }
+
+  // Context opened with Show all, by its ask's key: the feed redraws every poll, and an open one stays open until its card leaves the feed (prune).
+  const opened = new Set();
+
+  /** Open marks only for the keys still drawn. */
+  function prune(live) {
+    for (const key of [...opened]) if (!live.has(key)) opened.delete(key);
+  }
+
+  /** Show all's words: how many lines it opens, once measured. */
+  const showAll = (lines) => (lines ? `Show all (${lines} more line${lines === 1 ? "" : "s"})` : "Show all");
+
+  /** Keeps Show all's count, clamp and visibility right as the line is laid out, resized, or its fonts load. */
+  function measure(line, more, state) {
+    if (typeof ResizeObserver === "undefined") return;
+    const remeasure = () => {
+      if (!line.isConnected) return;
+      const got = hiddenLines(line.scrollHeight, Number.parseFloat(getComputedStyle(line).lineHeight), 2);
+      if (got === null) return;
+      state.lines = got;
+      const open = more.getAttribute("aria-expanded") === "true";
+      more.hidden = !got;
+      line.classList.toggle("clamped", Boolean(got) && !open);
+      more.textContent = open ? "Show less" : showAll(got);
+    };
+    const observer = new ResizeObserver(() => (line.isConnected ? remeasure() : observer.disconnect()));
+    observer.observe(line);
+    document.fonts?.ready.then(remeasure, () => {});
+  }
+
+  /** Show all under a clamped line: opens and closes it, and remembers that under key. */
+  function showAllButton(h, line, { key, open, state }) {
+    const more = h("button", { type: "button", class: "small ask-about-more", "aria-expanded": String(open), onclick: () => {
+      const now = !line.classList.toggle("clamped");
+      more.textContent = now ? "Show less" : showAll(state.lines);
+      more.setAttribute("aria-expanded", String(now));
+      if (!key) return;
+      if (now) opened.add(key);
+      else opened.delete(key);
+    } }, open ? "Show less" : "Show all");
+    return more;
+  }
+
+  /** What the question is about, under it. full: the screen is only for answering, so all of it; else two lines when long, with a Show all that counts the rest. key: the ask's, so an open one stays open across redraws. */
+  function about(h, text, { full = false, key = null } = {}) {
     if (!text) return null;
-    const long = text.length > LONG;
-    const line = h("p", { class: `ask-about${long ? " clamped" : ""}` }, linked(h, text));
+    const long = !full && text.length > LONG;
+    const open = long && Boolean(key) && opened.has(key);
+    const line = h("p", { class: `ask-about${long && !open ? " clamped" : ""}` }, linked(h, text));
     if (!long) return line;
-    const more = h("button", { type: "button", class: "small ask-about-more", "aria-expanded": "false", onclick: () => {
-      const open = !line.classList.toggle("clamped");
-      more.textContent = open ? "Less" : "More";
-      more.setAttribute("aria-expanded", String(open));
-    } }, "More");
+    const state = { lines: 0 };
+    const more = showAllButton(h, line, { key, open, state });
+    measure(line, more, state);
     return h("div", { class: "ask-about-wrap" }, [line, more]);
   }
 
@@ -134,7 +181,7 @@ const AskContext = (() => {
     }));
   }
 
-  return { linked, label, of, offers, about, option, after, bare, menu, menuBlock };
+  return { linked, label, of, offers, about, prune, hiddenLines, showAll, option, after, bare, menu, menuBlock };
 })();
 
 if (typeof module !== "undefined") module.exports = AskContext;

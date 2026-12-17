@@ -34,6 +34,7 @@
         unit: text(m.unit) || "",
         better: m.better === "lower" ? "lower" : "higher",
         precision: Number.isSafeInteger(m.precision) && m.precision >= 0 && m.precision <= 4 ? m.precision : 0,
+        best: num(m.best) !== null && m.best > 0 ? m.best : null,
         note: text(m.note) || "",
         target: num(m.target),
         thisWeek: { value: num(m.thisWeek?.value), n: count(m.thisWeek?.n) },
@@ -74,9 +75,9 @@
   const dateOf = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString([], { month: "short", day: "numeric" });
   const stamp = (iso) => (iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
-  /** Each value over the first one in the window that is a number other than 0, times 100 (a 0 cannot be a base); null stays null. */
-  function indexed(values) {
-    const base = values.find((v) => v !== null && v !== undefined && v !== 0);
+  /** Each value as an index: over the measure's best when it has a fixed one (a grade of 5, 100%), so 100 is the best it can be; else over the first one in the window that is a number other than 0 (a 0 cannot be a base). Times 100; null stays null. */
+  function indexed(values, best = null) {
+    const base = Number.isFinite(best) && best > 0 ? best : values.find((v) => v !== null && v !== undefined && v !== 0);
     return values.map((v) => (v === null || v === undefined || base === undefined ? null : (v / base) * 100));
   }
 
@@ -211,15 +212,14 @@
     return ui.h("button", { type: "button", class: "small", "data-action": "back", onclick: () => openPage(ui, "rows") }, "All stats");
   }
 
-  /** The changes marked on a day, a line each: what the popover names. Past 5, the first 4 and how many more. */
-  function changeLines(report, day, markers) {
-    const ids = new Set(markers.filter((marker) => marker.day === day).flatMap((marker) => marker.changes));
-    const titles = report.changes.filter((change) => ids.has(change.id)).map((change) => `Change: ${change.title}`);
-    if (titles.length <= 5) return titles;
-    return [...titles.slice(0, 4), `and ${titles.length - 4} more: the day's button lists them`];
+  /** What 100 means on Compare's index for a measure on these days: its best (a grade of 5, 100%) when it has one, else its first value. */
+  function hundredOf(m, values, days) {
+    if (m.best !== null) return `${shown(m, m.best)}, its best`;
+    const i = values.findIndex((v) => v !== null && v !== undefined && v !== 0);
+    return i < 0 ? "its first value" : `${shown(m, values[i])}, its value on ${dateOf(days[i].day)}`;
   }
 
-  /** The chart in a box with a popover of one day: a tap, the pointer, or focus and the arrow keys (Home, End; Escape closes it) pick the nearest day, and linesOf(i) gives its lines, the date first. To a screen reader the chart is a slider over the days, each day's lines its value. */
+  /** The chart in a box with a popover of one day: a tap, the pointer, or focus and the arrow keys (Home, End; Escape closes it) pick the nearest day, and linesOf(i) gives its lines, the date first; a line given as { text, class } is bold in that class's color. To a screen reader the chart is a slider over the days, each day's lines its value. */
   function withPopover(h, chart, dayCount, linesOf) {
     const last = dayCount - 1;
     const tip = h("div", { class: "stats-tip", "aria-hidden": "true" }); // the slider's value says it
@@ -231,7 +231,8 @@
     chart.setAttribute("aria-valuemin", "0");
     chart.setAttribute("aria-valuemax", String(Math.max(0, last)));
     chart.setAttribute("aria-valuenow", String(Math.max(0, last)));
-    chart.setAttribute("aria-valuetext", dayCount ? linesOf(last).join(". ") : "No days");
+    const textOf = (line) => (typeof line === "string" ? line : line.text);
+    chart.setAttribute("aria-valuetext", dayCount ? linesOf(last).map(textOf).join(". ") : "No days");
     let shownDay = -1; // none
     const place = (x) => {
       // Beside the day on the side with room, inside the chart's width.
@@ -251,9 +252,9 @@
       hover.setAttribute("x2", x);
       hover.setAttribute("visibility", "visible");
       const lines = linesOf(day);
-      tip.replaceChildren(h("strong", {}, lines[0]), ...lines.slice(1).map((line) => h("span", {}, line)));
+      tip.replaceChildren(h("strong", {}, textOf(lines[0])), ...lines.slice(1).map((line) => (typeof line === "string" ? h("span", {}, line) : h("strong", { class: line.class }, line.text))));
       chart.setAttribute("aria-valuenow", String(day));
-      chart.setAttribute("aria-valuetext", lines.join(". "));
+      chart.setAttribute("aria-valuetext", lines.map(textOf).join(". "));
       tip.hidden = false;
       place(x);
     };
@@ -404,7 +405,7 @@
     const linesOfDay = (i) => {
       const d = days[i];
       const dot = m.points.find((p) => p.day === d.day);
-      return [dateOf(d.day), `7 days ending then: ${shown(m, d.value)}`, dot ? `That day: ${shown(m, dot.value)}` : null, ...changeLines(report, d.day, m.markers)].filter(Boolean);
+      return [dateOf(d.day), { text: `7-day Rolling Average: ${shown(m, d.value)}`, class: "stats-tip-line" }, dot ? { text: `Daily Average: ${shown(m, dot.value)}`, class: "stats-tip-dot" } : null].filter(Boolean);
     };
     return [
       h("div", { class: "stats-head" }, [backButton(ui), h("button", { type: "button", class: "small", "data-action": "compare-with", onclick: () => openPage(ui, "compare", m.key) }, "Compare with…")]),
@@ -419,7 +420,7 @@
       weeksSwitch(ui),
       withPopover(h, detailChart(m, days, ui.lines.hidden), days.length, linesOfDay),
       hideLinesBox(ui),
-      h("p", { class: "note" }, "Line: the 7 days ending each day. Dots: each day with records. Markers: changes that could have moved it, dashed where they change how it is counted."),
+      h("p", { class: "note" }, "Line: the 7-day rolling average. Dots: the daily average, on each day with records. Markers: changes that could have moved it, dashed where they change how it is counted."),
       markerButtons(ui, days, m.markers),
       view.day ? dayChanges(ui, view.day, m.markers, [m.key]) : null,
       summarySection(ui, view.key), // a fix family's summary is under the family's key, as golemd keeps it
@@ -450,8 +451,8 @@
     return h("fieldset", { class: "stats-pick" }, [h("legend", {}, `Measures, up to ${COMPARE_MAX}`), ...report.measures.map(item)]);
   }
 
-  /** Compare's chart: each picked measure indexed to 100 at its first value, or each on its own scale, with the change lines and a cursor on the day read. */
-  function compareChart(ui, picked, days, scaled, cursorDay) {
+  /** Compare's chart: each picked measure indexed to 100 at its best or else its first value, or each on its own scale, with the change lines and a cursor on the day read. */
+  function compareChart(ui, picked, days, scaled, cursorDay, hundreds) {
     const eachOnOwnScale = ui.view.scale === "own";
     const real = scaled.flat().filter((v) => v !== null);
     let lo = eachOnOwnScale ? 0 : Math.min(100, ...real);
@@ -460,7 +461,7 @@
     const ticks = eachOnOwnScale
       ? [["low", yOf(0, 0, 1)], ["high", yOf(1, 0, 1)]]
       : [[lo.toFixed(0), yOf(lo, lo, hi)], ["100", yOf(100, lo, hi)], [hi.toFixed(0), yOf(hi, lo, hi)]];
-    const how = eachOnOwnScale ? "each on its own scale, lowest to highest" : "each as an index, 100 = its first value in the window";
+    const how = eachOnOwnScale ? "each on its own scale, lowest to highest" : `each as an index: ${picked.map((m, k) => `${m.label} 100 = ${hundreds[k]}`).join(", ")}`;
     const cursor = svg("line", { class: "stats-cursor", x1: xOf(cursorDay, days.length), x2: xOf(cursorDay, days.length), y1: PAD.top, y2: H - PAD.bottom });
     const chart = svg(
       "svg",
@@ -482,13 +483,14 @@
     if (!picked.length) return [...head, h("p", { class: "note" }, "Pick a measure, or 2 to 3 to see how they moved together.")];
     const days = sharedDays(picked, view.weeks);
     const values = picked.map((m) => valuesOn(m, days));
-    const indexes = values.map(indexed);
+    const indexes = values.map((v, k) => indexed(v, picked[k].best));
+    const hundreds = picked.map((m, k) => hundredOf(m, values[k], days));
     const scaled = view.scale === "own" ? values.map(ownScale) : indexes;
     const markers = picked.flatMap((m) => m.markers);
     // The day read: the one picked if it is in this window, else the last (view.day is left as is).
     const pickedDay = view.day ? days.findIndex((d) => d.day === view.day) : -1;
     const dayRead = pickedDay < 0 ? Math.max(0, days.length - 1) : pickedDay;
-    const { chart, cursor } = compareChart(ui, picked, days, scaled, dayRead);
+    const { chart, cursor } = compareChart(ui, picked, days, scaled, dayRead, hundreds);
     const dateAt = (i) => (days[i] ? dateOf(days[i].day) : "No days");
     const valueLines = (i) =>
       picked.map((m, k) => `${m.label}: ${shown(m, values[k][i])}${indexes[k][i] === null ? "" : `, index ${indexes[k][i].toFixed(0)}`}`);
@@ -521,9 +523,9 @@
       ...head,
       segments(ui, "Scale", "scale", [["index", "Indexed to 100"], ["own", "Own scale"]], view.scale, pickScale),
       weeksSwitch(ui),
-      withPopover(h, chart, days.length, (i) => [dateAt(i), ...valueLines(i), ...changeLines(report, days[i].day, markers)]),
+      withPopover(h, chart, days.length, (i) => [dateAt(i), ...valueLines(i)]),
       hideLinesBox(ui),
-      h("ul", { class: "stats-legend-list" }, picked.map((m, i) => h("li", { class: `stats-key stats-key-${i}` }, `${m.label}: ${m.better} is better`))),
+      h("ul", { class: "stats-legend-list" }, picked.map((m, i) => h("li", { class: `stats-key stats-key-${i}` }, `${m.label}: ${m.better} is better${view.scale === "own" ? "" : `, 100 = ${hundreds[i]}`}`))),
       slider,
       readout,
       markers.some((marker) => marker.day === readDay) ? dayChanges(ui, readDay, markers, keys) : null,

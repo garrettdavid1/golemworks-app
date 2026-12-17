@@ -744,7 +744,7 @@
     if (quietStale() && !document.getElementById("sheet-quiet")) quietArrived().catch(() => {});
     refreshQuiet().catch(() => {});
     landOnAsk();
-    if (screen === "artifacts") loadArtifacts();
+    if (screen === "artifacts" || Date.now() - artifactsAt > ACCOUNTS_EVERY_MS) loadArtifacts();
     if (screen === "tasks") loadTasks();
     if (screen === "waiting") loadWaiting();
     if (screen === "projects") loadProjects();
@@ -949,7 +949,7 @@
       h("div", { class: "item-head" }, [h("span", { class: `kind ask ${ask.kind === "gate" ? "gate" : ""}` }, ask.answeredAt ? "Answered" : label), priorityChip(ask.priority), h("span", { class: `who${ask.golemType === "overlord" ? "" : " from"}` }, [ask.golemType === "overlord" ? subject || ask.overlord : `from ${ask.golem}`, ask.parts ? ` · question ${ask.part + 1} of ${ask.parts}` : ""].join("")), h("span", {}, ago(ask.at))]),
       h("div", { class: "item-text" }, linked(ask.question)),
       askListen(ask, context, AskContext.menu(ask)),
-      AskContext.about(h, context.about),
+      AskContext.about(h, context.about, { key: askKeyOf(ask) }),
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       ask.context ? h("div", { class: "item-context" }, ["Its status: ", ...linked(ask.context)]) : null,
       answerable ? h("div", { class: "item-does" }, does) : null,
@@ -1015,7 +1015,7 @@
     return h("div", { class: `chat-need${ask.kind === "gate" ? " gate" : ""}`, "data-ask": ask.id, role: "group", "aria-label": `${label}: ${ask.question}` }, [
       h("div", { class: "chat-need-head" }, [h("span", { class: `kind ask${ask.kind === "gate" ? " gate" : ""}` }, ask.answeredAt ? "Answered" : label), h("span", { class: "chat-need-text" }, linked(ask.question)), h("time", { datetime: ask.at }, ago(ask.at))]),
       askListen(ask, context, AskContext.menu(ask)),
-      AskContext.about(h, context.about),
+      AskContext.about(h, context.about, { key: askKeyOf(ask) }),
       ask.detail ? detailBlock(ask.detail) : null,
       ask.why && !ask.answeredAt && !AskContext.menu(ask) ? h("div", { class: "chat-need-why" }, linked(ask.why)) : null,
       answerFoot(ask) ? h("div", { class: "item-foot" }, answerFoot(ask)) : null,
@@ -1081,7 +1081,8 @@
       ask.golemType === "overlord" && !ask.parts ? null : h("div", { class: "ask-first-from" }, [ask.golemType === "overlord" ? null : `from ${ask.golem}`, ask.parts ? `question ${ask.part + 1} of ${ask.parts}` : null].filter(Boolean).join(" · ")),
       h("p", { class: "ask-first-text", id: title }, linked(ask.question)),
       askListen(ask, context, questions),
-      AskContext.about(h, context.about),
+      // Answering is all this card lets the operator do (the chat dimmed behind it): its context whole.
+      AskContext.about(h, context.about, { full: true }),
       ask.detail && !questions ? detailBlock(ask.detail) : null,
       h("div", { class: "chat-need-does" }, does),
       ask.why && !questions ? h("div", { class: "chat-need-why" }, linked(ask.why)) : null,
@@ -1165,7 +1166,7 @@
       h("div", { class: "ask-first-head" }, [h("span", { class: "kind ask" }, `Later · ${item.label}`), priorityChip(item.priority), h("time", { datetime: item.parkedAt }, `set aside ${ago(item.parkedAt)}`)]),
       item.golemType === "overlord" ? null : h("div", { class: "ask-first-from" }, `from ${item.golem}`),
       h("p", { class: "ask-first-text" }, linked(item.question)),
-      AskContext.about(h, context.about),
+      AskContext.about(h, context.about, { key }),
       options,
       ...AskContext.after(h, context),
       box,
@@ -2328,6 +2329,9 @@
     const live = new Set((feed?.asks || []).map(askKeyOf));
     // A queue item of a several-question menu is keyed "<ask>~<n>": it lives while its ask does.
     for (const marks of [heldAsks, reopenedAsks, answeredAsks, heldDrafts]) for (const key of [...marks.keys()]) if (!live.has(key.replace(/~\d$/, ""))) marks.delete(key);
+    // Show all's open marks: the feed's asks and every workshop's Later list.
+    for (const w of feed?.workshops || []) for (const item of w.parked || []) live.add(`later:${w.id}:${item.id}`);
+    AskContext.prune(live);
   }
   // The chat's needs as drawn, so a refresh that changes them draws the sheet again.
   const needsMark = (g) => chatAsks(g).map((a) => `${a.id}:${(a.heldParts || []).join(".")}:${a.answeredAt || ""}:${a.waitedAt || ""}:${answeredAsks.has(askKeyOf(a))}:${gone(a)}:${Boolean(a.stale)}:${unsentOf(a)?.state || ""}`).join("|") + `#${golemOf(g.workshopId, g.golemId)?.needsYou || ""}#${answerGoing(g)}#${(feed?.workshops?.find((w) => w.id === g.workshopId)?.parked || []).map((p) => p.id).join(",")}`;
@@ -2358,7 +2362,7 @@
     chatMarkdown ||= chatRenderer();
     node.innerHTML = DOMPurify.sanitize(chatMarkdown.render(text), { FORBID_TAGS: ["img"] });
     for (const link of node.querySelectorAll("a[href]")) Object.assign(link, { target: "_blank", rel: "noopener noreferrer" });
-    return node;
+    return ArtifactAccounts.mark(node);
   }
 
 
@@ -3826,6 +3830,18 @@
     });
   }
 
+  /** A workshop's link in Settings > Mobile: connected (or stale), offline since when, or never connected since it paired. */
+  function workshopLink(w) {
+    if (w.online) return w.stale ? `Connected, not updating (${w.stale})` : "Connected";
+    return w.lastSeenAt ? `Offline, seen ${ago(w.lastSeenAt)}` : "Not connected yet";
+  }
+
+  /** Paired here but never connected: the computer may not have got the hub's answer, and its setup then still says it isn't paired. */
+  function neverConnectedAdvice(w) {
+    if (w.online || w.lastSeenAt) return null;
+    return "If this computer still says it isn't paired after a minute, revoke it here, then press Pair a workshop for a new code and enter it on the computer again.";
+  }
+
   function workshopsPanel() {
     const panel = h("div", { class: "panel stack" });
     if (pairing && Date.parse(pairing.expiresAt) > Date.now()) {
@@ -3845,7 +3861,8 @@
         return h("li", { class: "workshop-row" }, [
           h("div", { class: "grow" }, [
             h("span", { class: "rank-name" }, w.name),
-            h("span", { class: "note" }, `${w.online ? (w.stale ? `Connected, not updating (${w.stale})` : "Connected") : `Offline${w.lastSeenAt ? `, seen ${ago(w.lastSeenAt)}` : ""}`} · paired ${new Date(w.createdAt).toLocaleDateString()}`),
+            h("span", { class: "note" }, `${workshopLink(w)} · paired ${new Date(w.createdAt).toLocaleDateString()}`),
+            neverConnectedAdvice(w) && h("span", { class: "note", "data-never-connected": "" }, neverConnectedAdvice(w)),
             h("span", { class: "note version-line" }, versionLine(info)),
             autoUpdateSwitch(w, info),
             namesOnlySwitches(w, info),
@@ -5067,14 +5084,23 @@
   const ARTIFACT_STATE = { marked: "Marked for deletion", deleting: "Deleting", deleted: "Deleted", failed: "Delete failed" };
   let markdown = null;
 
+  // Which Claude account each artifact link was published from, for the chip beside it in Chat and Waiting: read off the opened list, again every few minutes off the Artifacts screen.
+  let artifactsAt = 0;
+  const ACCOUNTS_EVERY_MS = 5 * 60 * 1000;
+  ArtifactAccounts.onChange(() => ArtifactAccounts.mark(document.body));
+
+  /** Reads the Artifacts list. Off its screen (the account map's refresh) it only updates the list and the map: no render, and a 401 is left to the feed's own poll rather than sent to sign-in. */
   async function loadArtifacts() {
+    const shown = screen === "artifacts";
+    artifactsAt = Date.now(); // a failed read waits the same 5 minutes as a good one
     try {
       artifacts = await opened("artifacts", await api("GET", "/api/artifacts"));
+      ArtifactAccounts.set(ArtifactAccounts.fromItems((artifacts?.workshops || []).flatMap((w) => w.items || [])));
     } catch (error) {
-      if (error.status === 401) return start();
+      if (error.status === 401 && shown) return start();
     }
     // Typing in the search box holds quiet renders; the cards under it still take the new list.
-    if (screen === "artifacts") document.activeElement === artifactSearch ? showArtifacts() : quietRender();
+    if (shown && screen === "artifacts") document.activeElement === artifactSearch ? showArtifacts() : quietRender();
   }
 
   // Search runs here, over the list this device opened (public/artifact-list.js); the box and the cards' holder outlive a render, so typing keeps focus.
@@ -5127,6 +5153,7 @@
     return h("div", { class: `card artifact${gone ? " gone" : ""}`, "data-kind": item.kind, "data-state": item.state || "" }, [
       h("div", { class: "card-top" }, [
         item.url && !gone ? h("a", { class: "card-name artifact-title", href: item.url, target: "_blank", rel: "noopener noreferrer" }, title) : item.readable ? h("button", { type: "button", class: "card-name artifact-title link", onclick: () => openArtifact(w, item) }, title) : h("span", { class: "card-name artifact-title" }, title),
+        item.account ? h("span", { class: "artifact-account", "data-own": "", title: ArtifactAccounts.title(item.account) }, item.account) : null,
         item.state ? h("span", { class: "tag artifact-state", "data-state": item.state }, ARTIFACT_STATE[item.state]) : null,
       ]),
       h("div", { class: "card-meta" }, meta),
@@ -5259,7 +5286,7 @@
       // Each section has its own pages, so a long Now leaves the people and Later in reach.
       const key = `waiting:${title}`;
       const page = ListPager.page(key, [{ items }]);
-      list.append(h("h2", { class: "group", ...ListPager.top(key) }, `${title} · ${items.length}`), ...page.groups.flatMap((group) => group.items.map(waitingCard)));
+      list.append(h("h2", { class: "group", ...ListPager.top(key) }, `${title} · ${items.length}`), ...page.groups.flatMap((group) => group.items.map((item) => ArtifactAccounts.mark(waitingCard(item)))));
       const bar = ListPager.bar(h, page, title, render);
       if (bar) list.append(bar);
     };
