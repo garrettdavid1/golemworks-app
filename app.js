@@ -5334,7 +5334,7 @@
     const asks = item.paneId ? (feed?.asks || []).filter((a) => a.workshopId === item.workshopId && a.golemId === item.paneId && Needs.open(a)) : [];
     if (!asks.length) return Speech.waiting(item);
     const heard = asks.map((a) => Speech.question(a, AskContext.of(a), AskContext.menu(a)));
-    return [Speech.waiting({ title: item.title, ask: item.ask, unblocks: item.unblocks, detail: item.kind === "gate" ? item.detail : null }), ...heard].join(" ");
+    return [Speech.waiting({ title: item.title, ask: item.ask, unblocks: item.unblocks, points: item.points, detail: item.kind === "gate" ? item.detail : null }), ...heard].join(" ");
   }
 
   function waitingCard(item) {
@@ -5362,6 +5362,8 @@
       h("div", { class: "waiting-ask" }, linked(item.ask || "needs you")),
       readControls(`waiting:${item.workshopId || ""}:${item.id}`, waitingSpoken(item), item.golem || item.workshop || "this item", "item"),
       item.unblocks ? h("div", { class: "card-meta waiting-unblocks" }, linked(item.unblocks)) : null,
+      item.points?.length ? h("ul", { class: "waiting-points" }, item.points.map((point) => h("li", {}, linked(point)))) : null,
+      item.page ? h("a", { class: "waiting-page", href: item.page, target: "_blank", rel: "noopener noreferrer" }, item.pageLabel || "Open the page") : null,
       item.detail ? h("div", { class: "waiting-detail" }, linked(item.detail)) : null,
       item.url ? h("a", { class: "waiting-link", href: item.url, target: "_blank", rel: "noopener noreferrer" }, "Open the PR") : null,
       approval ? h("div", { class: `waiting-approved${approvedHere ? "" : " stale"}` }, `Approved by ${approval.by}, ${ago(approval.at)}, at ${approval.head.slice(0, 12)}${approvedHere ? "" : `. New commits since: the head is now ${item.head.slice(0, 12)}`}`) : null,

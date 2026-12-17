@@ -59,7 +59,7 @@ const Speech = (() => {
   }
 
   /** A Waiting on you card out loud. */
-  const waiting = (item) => spoken([item.title, item.ask || "needs you", item.unblocks, item.detail, ...(item.options || []).map((label, i) => option({ label }, i))]);
+  const waiting = (item) => spoken([item.title, item.ask || "needs you", item.unblocks, ...(item.points || []), item.detail, ...(item.options || []).map((label, i) => option({ label }, i))]);
 
   /** The Chat's record of a question asked of him, with his answer once given. */
   const asked = (questions) => spoken(each(questions, (q) => [q.answer ? `Your answer: ${q.answer}` : "", q.notes ? `Your notes: ${q.notes}` : ""].filter(Boolean).join(". ")));
