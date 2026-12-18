@@ -81,6 +81,10 @@
     ];
   }
 
+  /** Windows blocks the unsigned build while Smart App Control is on: said before the command runs, with where to look. */
+  const smartAppControl = (h) =>
+    h("p", { class: "note" }, "On Windows 11, check first: open Windows Security, then App & browser control, then Smart App Control settings. If it says On, Golemworks can't install on that PC yet: the command stops and installs nothing. You can turn it off there, which lowers protection for the whole PC, or wait for a signed build.");
+
   function install(ctx) {
     const { h, platform } = ctx;
     const { refunded, installable } = ctx.install;
@@ -90,7 +94,8 @@
     if (!ctx.install.loaded) return [h("p", { class: "note" }, "The list of builds didn't load."), h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: ctx.install.retry }, "Try again")])];
     if (!installable?.[platform]) return [h("p", { class: "note" }, `There is no ${PLATFORMS[platform]} build to install yet. Try again later, or pick the other computer above.`)];
     return [
-      ...(ctx.computer ? [] : [h("p", {}, ["Get this line to the computer yourself, for example with AirDrop, or type it there. Don't send it in a message or email: anyone with it can install your copy."])]),
+      ...(ctx.computer ? [] : [h("p", {}, [`Get this line to the computer yourself${platform === "mac" ? ", for example with AirDrop," : ""} or type it there. Don't send it in a message or email: anyone with it can install your copy.`])]),
+      platform === "windows" ? smartAppControl(h) : null,
       commandPanel(ctx),
       h("ol", { class: "start-steps" }, [
         h("li", {}, `Open ${TERMINAL[platform]} on the ${COMPUTER[platform]}: ${OPEN_TERMINAL[platform]}.`),
@@ -114,6 +119,7 @@
         item(h, "Scan the QR code with this phone's camera", "Confirm on the phone the way it asks: Face ID, a fingerprint, or your password manager. Bluetooth must be on, on the phone and the computer.", "If the computer offers your passkey without a QR code (iCloud Keychain on the same Apple Account), just choose it."),
         item(h, "This walkthrough opens on the computer", "With the install command and a Copy button."),
       ]),
+      smartAppControl(h),
       h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: ctx.install.showHere }, "Show the command on this phone instead")]),
     ];
   }
