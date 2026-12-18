@@ -2051,6 +2051,21 @@
     return node;
   }
 
+  /** Where the current step's loop is: "↻ Slice 3 of 11 · Test"; none for a step in no loop. An encrypted summary skips the hub's cleaning, so each field is checked here too. */
+  function loopLine(loop) {
+    const whole = (value) => (Number.isInteger(value) && value >= 1 ? value : null);
+    const words = (value) => (typeof value === "string" ? value : "");
+    const pass = whole(loop?.pass);
+    if (!pass) return null;
+    const total = whole(loop.total);
+    const now = words(loop.now);
+    return h("div", { class: "step-label loop-label" }, [
+      h("span", { class: "loop-mark", "aria-hidden": "true" }, "↻ "),
+      h("span", { class: "n" }, `${words(loop.unit) || "Pass"} ${pass}${total ? ` of ${total}` : ""}`),
+      now ? ` · ${now}` : null,
+    ]);
+  }
+
   function stepsOf(g) {
     if (!g.steps?.length) return null;
     const i = g.steps.findIndex((s) => s.state === "current");
@@ -2059,6 +2074,7 @@
     return h("div", { class: "card-steps" }, [
       h("div", { class: "step-bar", "aria-hidden": "true" }, g.steps.map(stepSegment)),
       h("div", { class: "step-label" }, current ? [h("span", { class: "n" }, `Step ${i + 1} of ${g.steps.length}: `), current.text] : [h("span", { class: "n" }, `${done} of ${g.steps.length} steps done`)]),
+      loopLine(current?.loop),
     ]);
   }
 

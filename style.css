@@ -349,6 +349,8 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .card[data-state="blocked"] .step[data-state="current"], .card.attention .step[data-state="current"] { background: var(--blocked); animation: none; }
 .step-label { font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-label .n { color: var(--muted); }
+.loop-label .n { color: var(--text); font-weight: 600; }
+.loop-mark { color: var(--accent); font-weight: 700; }
 
 /* sheet (card detail) */
 .sheet { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; background: var(--backdrop); }
