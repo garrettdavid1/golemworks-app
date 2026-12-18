@@ -114,6 +114,13 @@
     return { id, sealed: acts.seal(workshopId, "project-priority", id, place ? { key, from, to } : { key, from, by }) };
   }
 
+  /** A workspace's arrow in Settings ({ workspace, from, by }), sealed as kind workspace-order under an id of its own; from is the list Mobile showed, first first. There is no plain one. */
+  function workspaceMove(acts, workshopId, { workspace, from, by }) {
+    if (typeof workspace !== "string" || !workspace || !Array.isArray(from) || !from.includes(workspace) || (by !== 1 && by !== -1)) throw new Error("a workspace moves one step up or down");
+    const id = acts.uuid();
+    return { id, sealed: acts.seal(workshopId, "workspace-order", id, { workspace, from, by }) };
+  }
+
   function memoryMemo() {
     const map = new Map();
     return { get: (k) => map.get(k) ?? null, set: (k, v) => map.set(k, v) };
@@ -138,5 +145,5 @@
     };
   }
 
-  return { create, openThread, localMemo, plainFor, projectMove };
+  return { create, openThread, localMemo, plainFor, projectMove, workspaceMove };
 });

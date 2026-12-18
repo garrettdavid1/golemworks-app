@@ -36,6 +36,9 @@
         precision: Number.isSafeInteger(m.precision) && m.precision >= 0 && m.precision <= 4 ? m.precision : 0,
         best: num(m.best) !== null && m.best > 0 ? m.best : null,
         note: text(m.note) || "",
+        // A count summed per day (PRs merged) names its line a 7-day total; the rest are 7-day averages.
+        lineLabel: text(m.lineLabel) || "7-day Rolling Average",
+        dotLabel: text(m.dotLabel) || "Daily Average",
         target: num(m.target),
         thisWeek: { value: num(m.thisWeek?.value), n: count(m.thisWeek?.n) },
         before: { value: num(m.before?.value), n: count(m.before?.n) },
@@ -405,7 +408,7 @@
     const linesOfDay = (i) => {
       const d = days[i];
       const dot = m.points.find((p) => p.day === d.day);
-      return [dateOf(d.day), { text: `7-day Rolling Average: ${shown(m, d.value)}`, class: "stats-tip-line" }, dot ? { text: `Daily Average: ${shown(m, dot.value)}`, class: "stats-tip-dot" } : null].filter(Boolean);
+      return [dateOf(d.day), { text: `${m.lineLabel}: ${shown(m, d.value)}`, class: "stats-tip-line" }, dot ? { text: `${m.dotLabel}: ${shown(m, dot.value)}`, class: "stats-tip-dot" } : null].filter(Boolean);
     };
     return [
       h("div", { class: "stats-head" }, [backButton(ui), h("button", { type: "button", class: "small", "data-action": "compare-with", onclick: () => openPage(ui, "compare", m.key) }, "Compare with…")]),
@@ -420,7 +423,7 @@
       weeksSwitch(ui),
       withPopover(h, detailChart(m, days, ui.lines.hidden), days.length, linesOfDay),
       hideLinesBox(ui),
-      h("p", { class: "note" }, "Line: the 7-day rolling average. Dots: the daily average, on each day with records. Markers: changes that could have moved it, dashed where they change how it is counted."),
+      h("p", { class: "note" }, `Line: the ${m.lineLabel.toLowerCase()}. Dots: the ${m.dotLabel.toLowerCase()}, on each day with records. Markers: changes that could have moved it, dashed where they change how it is counted.`),
       markerButtons(ui, days, m.markers),
       view.day ? dayChanges(ui, view.day, m.markers, [m.key]) : null,
       summarySection(ui, view.key), // a fix family's summary is under the family's key, as golemd keeps it

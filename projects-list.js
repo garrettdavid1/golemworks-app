@@ -5,7 +5,7 @@
 })(typeof self !== "undefined" ? self : this, () => {
   "use strict";
 
-  // Kept on this phone: Priority (one list, which drag and the arrows reorder) or Workspace (grouped, A to Z, read only, as the desktop moves projects only in priority order).
+  // Kept on this phone: Priority (one list, which drag and the arrows reorder) or Workspace (grouped in the workspace order the desktop set, read only, as the desktop moves projects only in priority order).
   const VIEW_KEY = "gwh-projects-view";
   const SORTS = ["priority", "workspace"];
 
@@ -25,8 +25,16 @@
     } catch {}
   }
 
-  /** The list's groups: by priority, one group of every project; by workspace, each workspace's projects under its name, A to Z, in priority order inside. */
-  function groups(projects, sort) {
+  /** Workspace names in the workspace order the desktop set (order: names, first first, case ignored), the rest A to Z; key reads the name from each item. Every Mobile list of workspaces sorts with this. */
+  function inOrder(items, order = [], key = (item) => item) {
+    const places = new Map();
+    for (const name of order || []) if (!places.has(String(name).toLowerCase())) places.set(String(name).toLowerCase(), places.size);
+    const rank = (item) => places.get(String(key(item)).toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+    return [...items].sort((a, b) => rank(a) - rank(b) || String(key(a)).localeCompare(String(key(b)), undefined, { sensitivity: "base" }) || String(key(a)).localeCompare(String(key(b))));
+  }
+
+  /** The list's groups: by priority, one group of every project; by workspace, each workspace's projects under its name, in the workspace order the desktop set (order: names, first first; the rest A to Z), in priority order inside. */
+  function groups(projects, sort, order = []) {
     const ranked = [...(projects || [])].sort((a, b) => a.priority - b.priority);
     if (sort !== "workspace") return [{ workspace: null, projects: ranked }];
     const by = new Map();
@@ -34,7 +42,7 @@
       if (!by.has(p.workspace)) by.set(p.workspace, []);
       by.get(p.workspace).push(p);
     }
-    return [...by].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }) || a.localeCompare(b)).map(([workspace, list]) => ({ workspace, projects: list }));
+    return inOrder([...by], order, ([workspace]) => workspace).map(([workspace, list]) => ({ workspace, projects: list }));
   }
 
   /** The row's second line: criteria met, when the first need falls due and how many are late, and what needs you or runs (only when not none). */
@@ -63,10 +71,10 @@
    * The list, drawn with the app's h(): sorted by priority, one ol whose rows carry a drag handle and up and down arrows; by workspace, an h3 and an ol per workspace and no controls.
    * movable false (an offline workshop) draws no controls either. onStep(project, by) runs an arrow; drag(item, list) wires a row's handle.
    */
-  function list(h, projects, { sort = "priority", movable = true, onStep = () => {}, drag = () => {} } = {}) {
+  function list(h, projects, { sort = "priority", movable = true, onStep = () => {}, drag = () => {}, order = [] } = {}) {
     const moves = sort === "priority" && movable;
     const out = [];
-    for (const group of groups(projects, sort)) {
+    for (const group of groups(projects, sort, order)) {
       if (group.workspace !== null) out.push(h("h3", { class: "subgroup project-group" }, `${group.workspace} · ${group.projects.length}`));
       const ol = h("ol", { class: "rank-list project-list", "data-sort": sort });
       const last = group.projects.length - 1;
@@ -90,5 +98,5 @@
     return out;
   }
 
-  return { VIEW_KEY, SORTS, sortOf, keepSort, groups, facts, step, dropped, list };
+  return { VIEW_KEY, SORTS, sortOf, keepSort, inOrder, groups, facts, step, dropped, list };
 });

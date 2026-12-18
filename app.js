@@ -1661,7 +1661,7 @@
       node.value = filters[key];
       return h("label", {}, [label, node]);
     };
-    const workspaces = [...new Set(feed.workshops.flatMap((w) => w.golems.map((g) => g.workspace)).filter(Boolean))].sort();
+    const workspaces = inSpaceOrder([...new Set(feed.workshops.flatMap((w) => w.golems.map((g) => g.workspace)).filter(Boolean))]);
     if (filters.workspace && !workspaces.includes(filters.workspace)) filters.workspace = "";
     const bar = h("div", { class: "filters" }, [select("Workshop", "workshop", feed.workshops.map((w) => [w.id, w.name])), select("Workspace", "workspace", workspaces.map((s) => [s, s]))]);
     // A refunded license pairs nothing, so its Fleet offers no setup.
@@ -1990,8 +1990,13 @@
     return Number.isInteger(draft?.option) || Boolean(draft?.picks?.some((p) => p?.length)) || Boolean(draft?.text?.trim());
   };
 
-  /** A workshop's workspaces in the summary's order, which the queue sorts by. */
+  /** A workshop's workspaces in the summary's order (the workspace order set on the desktop), which the queue sorts by. */
   const queueSpaces = (workshopId) => (feed?.workshops?.find((w) => w.id === workshopId)?.workspaces || []).map((w) => (typeof w === "string" ? w : w?.name)).filter(Boolean);
+
+  /** Workspace names in the workspace order the workshops sent (the first workshop's first), the rest A to Z: every list of workspaces here. */
+  function inSpaceOrder(names) {
+    return ProjectsList.inOrder(names, (feed?.workshops || []).flatMap((w) => queueSpaces(w.id)));
+  }
 
   /** A push's link (#fleet&golem=<workshop>/<golem>[&sheet=1]): once the feed has the golem, its card scrolls into view or its sheet opens. */
   function showFocus() {
@@ -3879,6 +3884,7 @@
             h("span", { class: "note version-line" }, versionLine(info)),
             autoUpdateSwitch(w, info),
             namesOnlySwitches(w, info),
+            workspaceOrderArrows(w, info),
           ]),
           h("button", { type: "button", class: "small danger", busy: { label: "Revoking…", key: `revoke-workshop:${w.id}` }, onclick: () => revoke(w) }, "Revoke"),
         ]);
@@ -4419,6 +4425,36 @@
         }, { key: `names-only:${w.id}:${space.name}` }));
         return h("label", { class: "note auto-update" }, [box, ` ${space.name}`]);
       }),
+    ]);
+  }
+
+  /** The workspace order the desktop set (Settings > Workspaces there): an arrow (Face ID) moves one a step, sealed; the workshop refuses it if its list changed since. None from a golemd too old to take the move (no movable). */
+  function workspaceOrderArrows(w, info) {
+    const spaces = info?.workspaces || [];
+    if (spaces.length < 2 || !spaces.every((space) => space.movable === true)) return null;
+    const names = spaces.map((space) => space.name);
+    const move = async (workspace, by) => {
+      try {
+        const acts = await sealerFor(w.id);
+        if (!acts) throw new Error("Workspaces move only encrypted, and this device can't encrypt for that workshop yet. Nothing was sent");
+        // Built once: a passkey check covers this exact body, so the resend must match it.
+        const body = Acts.workspaceMove(acts, w.id, { workspace, from: names, by });
+        const out = await withFaceId(() => api("POST", `/api/workshops/${encodeURIComponent(w.id)}/workspace-order`, body));
+        toast(out.unconfirmed ? "Sent; the workshop has not confirmed it yet" : `${workspace} moved ${by < 0 ? "up" : "down"}`);
+      } catch (error) {
+        toast(error.message, true);
+      }
+      await load();
+    };
+    const off = info.online === false;
+    return h("div", { class: "workspace-order" }, [
+      h("span", { class: "note" }, "Workspace order (every list of workspaces follows it):"),
+      h("ol", { class: "rank-list" }, names.map((name, i) => h("li", { class: "rank-item" }, [
+        h("span", { class: "rank-no" }, String(i + 1)),
+        h("span", { class: "rank-name grow" }, name),
+        h("button", { type: "button", class: "small", "aria-label": `Move ${name} up`, disabled: off || i === 0, busy: { label: "Moving…", key: `workspace-order:${w.id}` }, onclick: () => move(name, -1) }, "↑"),
+        h("button", { type: "button", class: "small", "aria-label": `Move ${name} down`, disabled: off || i === names.length - 1, busy: { label: "Moving…", key: `workspace-order:${w.id}` }, onclick: () => move(name, 1) }, "↓"),
+      ]))),
     ]);
   }
 
@@ -5486,7 +5522,7 @@
 
   function tasksView() {
     if (!tasks) return loading();
-    const labels = [...new Set(tasks.tasks.map((t) => t.workspace).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const labels = inSpaceOrder([...new Set(tasks.tasks.map((t) => t.workspace).filter(Boolean))]);
     const select = (label, key, options) => {
       const node = h("select", { "aria-label": label, onchange: (e) => { taskFilters[key] = e.target.value; render(); } }, options.map(([value, text]) => h("option", { value }, text)));
       node.value = taskFilters[key];
@@ -5694,6 +5730,7 @@
         if (w.online === false) out.append(h("p", { class: "note" }, `${w.name} is offline: this is the order it sent last, and projects move again once it is back.`));
         out.append(...ProjectsList.list(h, got.projects, {
           sort,
+          order: queueSpaces(w.id),
           movable: w.online !== false,
           onStep: (p, by) => moveProject(w, ProjectsList.step(p, by)),
           drag: (item, list) => dragOn(item, list, (order) => {
