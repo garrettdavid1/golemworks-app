@@ -5681,10 +5681,16 @@
   }
 
   async function startTask(task) {
-    // Face ID before any await, so Safari opens the passkey sheet from this tap.
-    // Sealed, the hub cannot read the task: the workshop to start on goes along, and golemd checks the task and its workspace.
-    const body = tasksSealed() ? { workshopId: starters(task)[0]?.id || null } : {};
-    const sent = withFaceId(() => api("POST", `/api/tasks/${encodeURIComponent(task.id)}/start`, body));
+    const shop = starters(task)[0]?.id || null;
+    let body = null;
+    // Face ID before any await. Sealed, the hub cannot read or word the start; built once, since a passkey check covers this exact body.
+    const sent = withFaceId(async () => {
+      if (!body) {
+        const acts = shop ? await sealerFor(shop) : null;
+        body = acts ? Acts.taskStart(acts, shop, task) : tasksSealed() ? { workshopId: shop } : {};
+      }
+      return api("POST", `/api/tasks/${encodeURIComponent(task.id)}/start`, body);
+    });
     closeSheet();
     try {
       const out = await sent;

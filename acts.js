@@ -121,6 +121,14 @@
     return { id, sealed: acts.seal(workshopId, "workspace-order", id, { workspace, from, by }) };
   }
 
+  /** Start golem, sealed as kind start-task under an id of its own: the task and each of its fields that reaches the golem's brief, as this phone showed them; golemd refuses one its copy does not match. */
+  function taskStart(acts, workshopId, task) {
+    if (typeof task?.id !== "string" || typeof task.title !== "string") throw new Error("no such task; look again");
+    const id = acts.uuid();
+    const shown = Object.fromEntries(["key", "title", "notes", "workspace", "priority", "due"].map((field) => [field, task[field] ?? null]));
+    return { workshopId, id, sealed: acts.seal(workshopId, "start-task", id, { taskId: task.id, shown }) };
+  }
+
   function memoryMemo() {
     const map = new Map();
     return { get: (k) => map.get(k) ?? null, set: (k, v) => map.set(k, v) };
@@ -145,5 +153,5 @@
     };
   }
 
-  return { create, openThread, localMemo, plainFor, projectMove, workspaceMove };
+  return { create, openThread, localMemo, plainFor, projectMove, workspaceMove, taskStart };
 });

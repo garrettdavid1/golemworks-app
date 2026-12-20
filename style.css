@@ -357,7 +357,17 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .sheet[hidden] { display: none; }
 .sheet-body { max-height: 85%; overflow: auto; overscroll-behavior: contain; transition: transform 0.2s ease-out, max-height 0.2s ease-out; background: var(--panel); border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; padding: 14px 16px max(18px, calc(env(safe-area-inset-bottom) + 18px - var(--frame-short, 0px))); }
 /* The handle and header start a drag: the browser never takes that gesture for scrolling. */
-.sheet-head { touch-action: none; cursor: grab; margin: -14px -16px 0; padding: 14px 16px 2px; }
+.sheet-head { touch-action: none; cursor: grab; margin: -14px -16px 0; padding: 14px 16px 2px; container: sheet-head / inline-size; }
+/* The golem's name never sits under Threads, Search or the state (G-1655): a long one ends in an ellipsis, and on a phone the controls take a second line, Close staying beside the name. */
+.sheet-head .row > .grow > h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 440px: on one line Threads (95px with its count), Search (32px), the state (89px for Needs you) and Close (36px) take 292px with their 10px gaps, so a narrower header leaves the name under about 140px, less than most golem names need. */
+@container sheet-head (max-width: 440px) {
+  .sheet-head .row { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
+  /* 46px: Close's 36px (.sheet-x) plus the row's 10px gap, so the name and Close fill the first line exactly and the controls wrap below. */
+  .sheet-head .row > .grow { flex-basis: calc(100% - 46px); }
+  .sheet-head .row > .sheet-x { order: 1; }
+  .sheet-head .row > .threads-toggle, .sheet-head .row > .chat-search-toggle, .sheet-head .row > .pill { order: 2; }
+}
 .sheet-grip { width: 40px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: var(--border); }
 .sheet-body.expanded { max-height: calc(100% - env(safe-area-inset-top) - var(--edge-blur) - 8px); min-height: calc(100% - env(safe-area-inset-top) - var(--edge-blur) - 8px); }
 .sheet-body.dragging { transition: none; }

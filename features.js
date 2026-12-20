@@ -13,7 +13,7 @@
       "topic": "sign-up",
       "title": "Buying and signing up",
       "name": "Admin",
-      "line": "If you run the hub: accounts, sign-up links, the Ban log, site traffic and Stats.",
+      "line": "If you run the hub: accounts, sign-up links, the Ban log and site traffic.",
       "show": "#admin tab-admin"
     },
     {
