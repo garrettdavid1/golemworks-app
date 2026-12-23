@@ -2793,7 +2793,7 @@
     };
     const unreadOnly = h("button", { type: "button", class: "threads-pill threads-unread-only", "aria-pressed": String(isUnreadOnly()), onclick: toggleUnreadOnly }, "Unread only");
     const archiving = { label: "Archiving…", key: `archive-read:${g.workshopId}` };
-    const allRead = h("button", { type: "button", class: "threads-pill", hidden: "", busy: archiving, onclick: () => archiveAllRead(g) }, "Archive all read");
+    const allRead = h("button", { type: "button", class: "threads-pill", hidden: "", busy: archiving, onclick: () => askArchiveAllRead(g) }, "Archive all read");
     const toArchived = h("button", { type: "button", class: "threads-pill", hidden: "", onclick: () => showArchived(g, true) }, "Archived");
     const bar = h("div", { class: "threads-bar" }, [sort, unreadOnly, allRead, toArchived]);
     // What just happened, with Undo: in this dialog and before its rows, so a screen reader or a keyboard reaches it.
@@ -3054,16 +3054,50 @@
       });
   }
 
-  /** Every thread shown as read, but those golemd knows have work going on or something newer; Undo brings back just what it took. */
-  async function archiveAllRead(g) {
-    const listed = () => ChatThreads.list(threadsOf(g, quietShown?.view));
-    const shown = listed().filter((t) => ChatThreads.stateOf(t) === "read");
-    const nothing = () => sayThreads(g, "Nothing to archive: every thread here has new replies, a question waiting or work going on.");
-    if (!shown.length) return nothing();
+  const nothingToArchive = (g) => sayThreads(g, "Nothing to archive: every thread here has new replies, a question waiting or work going on.");
+
+  /** Archive all read asks first, with how many it takes: so many threads are never gone by one stray tap. */
+  function askArchiveAllRead(g) {
+    const { threads, exact } = ChatThreads.archivable(threadsOf(g, quietShown?.view));
+    if (!threads.length) return nothingToArchive(g);
+    const { title, text, go } = ChatThreads.archiveQuestion(threads.length, exact);
+    askThreads({ title, text, go, busy: { label: "Archiving…", key: `archive-read:${g.workshopId}` }, onGo: () => archiveAllRead(g, threads) });
+  }
+
+  /** A question over the open Threads list, which stays as it is behind it. Cancel has the focus; Escape and a tap outside are Cancel. */
+  function askThreads({ title, text, go, busy, onGo }) {
+    const open = threadsOpen;
+    const behind = [...open.node.children];
+    const close = () => {
+      ask.remove();
+      for (const node of behind) node.inert = false;
+      open.allRead.focus({ preventScroll: true });
+    };
+    const cancel = h("button", { type: "button", onclick: close }, "Cancel");
+    const yes = h("button", { type: "button", class: "primary", busy, onclick: () => (close(), onGo()) }, go);
+    const panel = h("div", { class: "threads-ask-panel", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "threads-ask-title", "aria-describedby": "threads-ask-text", tabindex: "-1" }, [
+      h("h2", { id: "threads-ask-title" }, title),
+      h("p", { id: "threads-ask-text" }, text),
+      h("div", { class: "row" }, [cancel, yes]),
+    ]);
+    const ask = h("div", { class: "threads-ask", onclick: (e) => e.target === ask && close() }, panel);
+    ask.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation(); // the list's own Escape goes back to the chat
+      close();
+    });
+    for (const node of behind) node.inert = true;
+    open.node.append(ask);
+    cancel.focus({ preventScroll: true });
+  }
+
+  /** Archives shown, the threads the question named, but those golemd knows have work going on or something newer; Undo brings back just what it took. */
+  async function archiveAllRead(g, shown) {
     try {
       const { parents, archiveRev } = await postThreads(g, "archive", { allRead: shown.map((t) => [t.seq, t.lastSeq]) });
-      if (!parents.length) return nothing();
-      const taken = listed().filter((t) => parents.includes(t.seq));
+      if (!parents.length) return nothingToArchive(g);
+      const taken = ChatThreads.list(threadsOf(g, quietShown?.view)).filter((t) => parents.includes(t.seq));
       holdThreads(g, taken, true).settle(archiveRev);
       const text = parents.length === 1 ? "Thread archived." : `${parents.length} threads archived.`;
       sayThreads(g, text, { undo: () => bringBack(g, parents) });
@@ -4074,8 +4108,11 @@
     try {
       const settled = await Promise.allSettled(
         encrypted.map(async (w) => {
-          const record = await api("GET", `/api/operator/stats/${encodeURIComponent(w.id)}`);
-          const opened = sealed ? await sealed.stats(feed.accountId, w.id, record) : { problem: "Mobile here cannot open encrypted lists" };
+          if (!sealed) return { problem: "Mobile here cannot open encrypted lists" };
+          const openedFrom = async (query) => sealed.stats(feed.accountId, w.id, await api("GET", `/api/operator/stats/${encodeURIComponent(w.id)}${query}`));
+          let opened = await openedFrom(sealed.readsPackedStats ? "?form=packed" : "");
+          // A packed record that does not open here: the current one may.
+          if (opened?.problem && sealed.readsPackedStats) opened = await openedFrom("");
           if (!opened?.body) return opened;
           const report = StatsView.expand(opened.body);
           return report ? { report } : { problem: "Stats came in a shape this app does not read; update the workshop and this app" };

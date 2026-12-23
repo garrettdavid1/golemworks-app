@@ -115,6 +115,33 @@
     return { known: merged.known !== false, merges: merged.merges.slice(0, 60).map(cleanMerge).filter(Boolean) };
   }
 
+  // A packed Stats record opens to at most this many bytes (a live one is about 250 KB): a crafted one must not fill the phone's memory.
+  const MAX_STATS_BYTES = 2 * 1024 * 1024;
+  // Stats' two forms are sealed together, so one sealed this long (seq is golemd's clock in ms) before the newest of the other is an older copy.
+  const STATS_PAIR_MS = 2 * 60 * 1000;
+  const OTHER_STATS = { current: "packed", packed: "current" };
+  const readsPackedStats = typeof DecompressionStream === "function";
+
+  /** The Stats body inside a packed record ({ v: 1, gzip: base64 of its JSON }); throws when it is not one or opens to more than MAX_STATS_BYTES. */
+  async function unpackStats(packed) {
+    if (packed?.v !== 1 || typeof packed.gzip !== "string") throw new Error("not a packed Stats record");
+    const bytes = Uint8Array.from(atob(packed.gzip), (c) => c.charCodeAt(0));
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+    const decoder = new TextDecoder();
+    let json = "";
+    let size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return JSON.parse(json + decoder.decode());
+      size += value.byteLength;
+      if (size > MAX_STATS_BYTES) {
+        reader.cancel().catch(() => {});
+        throw new Error("a packed Stats record too large to open");
+      }
+      json += decoder.decode(value, { stream: true });
+    }
+  }
+
   /** E: GolemworksE2E; loadKeys: async () => keys or null; storage: localStorage, keeping each record's newest seq so an older copy is caught after a reload. */
   function create({ E, loadKeys, storage = null, now = () => Date.now() }) {
     let seen = {};
@@ -137,7 +164,9 @@
     /** One record's body. Refuses a changed or moved record (E2EError forged) and one older than this phone has opened (rolled-back); the same seq again is the same record fetched again. */
     function open(held, accountId, workshopId, kind, id, record) {
       const { body, seq } = E.decryptRecord(held.accountKeys, { accountId, workshopId, kind, id }, record);
-      const key = JSON.stringify([accountId, workshopId, kind, id]);
+      const keyOf = (one) => JSON.stringify([accountId, workshopId, kind, one]);
+      const key = keyOf(id);
+      if (kind === "stats" && seen[keyOf(OTHER_STATS[id])] - seq > STATS_PAIR_MS) throw Object.assign(new Error(`an older copy of stats, in its ${id} form`), { code: "rolled-back" });
       if (seen[key] > seq) throw Object.assign(new Error(`an older copy of this ${kind} (seq ${seq}, newest seen ${seen[key]})`), { code: "rolled-back" });
       // A piece of audio is checked by its from, and a search's results and a preview by their own id, not remembered: one entry each would pile up.
       if (kind !== "speech" && kind !== "chat-found" && kind !== "priority-preview" && seen[key] !== seq) {
@@ -253,6 +282,8 @@
               ...(body.marksUnread === true ? { marksUnread: true } : {}),
               // The same for quiet-archive; the newest archived threads come apart, with how many there are.
               ...(body.archives === true ? { archives: true, archivedThreads: listed(body.archivedThreads), archivedCount: Number.isInteger(body.archivedCount) ? body.archivedCount : 0, archiveRev: Number.isInteger(body.archiveRev) ? body.archiveRev : 0 } : {}),
+              // Which listed threads Archive all read would take; absent from an older golemd, and Mobile then asks with "up to".
+              ...(Array.isArray(body.archivable) ? { archivable: body.archivable.filter(Number.isInteger) } : {}),
             }
           : {};
         return { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter(entry), last: body.last ?? null, ...threads };
@@ -309,11 +340,13 @@
       return priorityBody(body);
     }
 
-    /** A workshop's Stats (Admin > Stats, the operator's) from its sealed stats record, as the body golemd sealed ({ v, since, measures, ... }: public/stats-view.js expand reads it); null when none came, { problem } when it does not open here. */
+    /** A workshop's Stats (Admin > Stats, the operator's) from its sealed stats record, as the body golemd sealed ({ v, since, measures, ... }: public/stats-view.js expand reads it), unpacked when the hub served the packed form; null when none came, { problem } when it does not open here. */
     async function stats(accountId, workshopId, got) {
       if (!got?.sealed) return null;
       try {
-        return { body: open(await keys(), accountId, workshopId, "stats", "current", got.sealed), at: typeof got.at === "string" ? got.at : null };
+        const isPacked = got.form === "packed";
+        const body = open(await keys(), accountId, workshopId, "stats", isPacked ? "packed" : "current", got.sealed);
+        return { body: isPacked ? await unpackStats(body) : body, at: typeof got.at === "string" ? got.at : null };
       } catch (error) {
         return { problem: error.code === "no-key" ? "this device isn't approved yet: approve it from another device" : error.code === "rolled-back" ? "the hub served an older copy of Stats" : "Stats did not open here (changed, moved or under another key)" };
       }
@@ -388,7 +421,7 @@
       return { ...view, ...sections(items) };
     }
 
-    return { feed, history, quiet, commands, projects, priority, priorityPreview, stats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
+    return { feed, history, quiet, commands, projects, priority, priorityPreview, stats, readsPackedStats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
   }
 
   return { create, sections, fromTasks, withTasks, cleanMerged };

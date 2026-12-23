@@ -76,6 +76,22 @@
   /** A thread's one mark: ask (a question waits for the operator, before anything else), new (replies not seen) or read. */
   const stateOf = (thread) => (thread.asking ? "ask" : thread.unread > 0 ? "new" : "read");
 
+  /** What Archive all read would take: { threads, exact }. The record's archivable names them; one from an older golemd has none, so exact is false and a thread with work going on may be in it. */
+  function archivable(view) {
+    const read = list(view).filter((t) => stateOf(t) === "read" && !t.working);
+    if (!Array.isArray(view?.archivable)) return { threads: read, exact: false };
+    const named = new Set(view.archivable);
+    return { threads: read.filter((t) => named.has(t.seq)), exact: true };
+  }
+
+  /** Archive all read's question for n threads: { title, text, go }. */
+  function archiveQuestion(n, exact) {
+    const threads = n === 1 ? "1 read thread" : `${n} read threads`;
+    const back = `${n === 1 ? "It comes" : "They come"} back when a new reply or question arrives.`;
+    if (exact) return { title: `Archive ${threads}?`, text: back, go: `Archive ${n}` };
+    return { title: `Archive up to ${threads}?`, text: `Any with work going on stay. ${back}`, go: "Archive" };
+  }
+
   /** The record with this phone's own archives and Undos in it before golemd's next one says so. holds: by first message's seq, { archived, lastSeq, until, rev }, dropped once the record is as new as golemd's answer (rev, against its archiveRev), past until, or once something newer is in the thread. Till then one stays even when the record agrees: an older record may still be on its way after an Undo. */
   function held(view, holds, now = Date.now()) {
     if (!holds?.size || !view?.archives || !Array.isArray(view.threads)) return view;
@@ -130,5 +146,5 @@
     };
   }
 
-  return { threaded, main, of, rootOf, landing, count, newest, read, list, unread, arrange, viewPrefs, stateOf, held, ACK_WORDS };
+  return { threaded, main, of, rootOf, landing, count, newest, read, list, unread, arrange, viewPrefs, stateOf, archivable, archiveQuestion, held, ACK_WORDS };
 });

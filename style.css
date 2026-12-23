@@ -711,6 +711,12 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .threads-row.can-archive:has(.threads-move:focus-visible) .threads-item { transform: translateX(-104px); }
 .threads-move:focus-visible, .threads-row .threads-item:focus-visible { outline-offset: -3px; } /* inside: the row clips what is past it */
 .threads-status { position: absolute; left: 16px; right: 16px; bottom: max(16px, calc(env(safe-area-inset-bottom) + 16px - var(--frame-short, 0px))); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; min-height: 60px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel-raised); font-size: 0.875rem; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+/* Archive all read's question, over the list. */
+.threads-ask { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: flex-end; background: var(--backdrop); }
+.threads-ask-panel { padding: 18px 16px max(18px, calc(env(safe-area-inset-bottom) + 18px - var(--frame-short, 0px))); border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; background: var(--panel); }
+.threads-ask-panel:focus { outline: none; }
+.threads-ask-panel p { margin: 6px 0 16px; color: var(--muted); }
+.threads-ask-panel button { flex: 1; min-height: 44px; }
 .threads-status.empty { opacity: 0; pointer-events: none; } /* in the page still: a screen reader hears words put into a line it already knows */
 .threads-status.error { border-color: var(--blocked); color: var(--blocked); }
 .threads-status .threads-pill { flex: none; border-color: var(--accent); color: var(--accent); }
@@ -737,6 +743,7 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .threads-last { color: var(--muted); font-size: 0.875rem; }
 .threads-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 0.75rem; }
 .threads-count { color: var(--accent); font-weight: 700; }
+.threads-item[data-state="read"] .threads-count { color: inherit; } /* read: nothing on the row in color */
 /* The sheet head's Threads button, its count in color while threads have replies not seen. */
 .threads-toggle { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 16px; background: none; color: var(--text); font: inherit; font-size: 0.8125rem; font-weight: 700; cursor: pointer; }
 .threads-toggle[hidden] { display: none; }

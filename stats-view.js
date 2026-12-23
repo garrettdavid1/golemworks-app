@@ -13,6 +13,9 @@
   const H = 220;
   const PAD = { left: 44, right: 8, top: 12, bottom: 24 };
   const DAY_MS = 24 * 60 * 60 * 1000;
+  // More than this is no Stats record golemd makes (26 weeks of about 30 measures), and reading it could hang the phone.
+  const MAX_DAYS = 4000;
+  const MAX_MEASURES = 100;
 
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
@@ -23,9 +26,10 @@
   function expand(body) {
     if (!body || typeof body !== "object" || body.v !== 1 || typeof body.since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.since) || !Array.isArray(body.measures)) return null;
     const since = body.since;
-    const at = (i) => (Number.isSafeInteger(i) && i >= 0 && i < 4000 ? dayKey(since, i) : null);
+    const at = (i) => (Number.isSafeInteger(i) && i >= 0 && i < MAX_DAYS ? dayKey(since, i) : null);
     const measures = body.measures
-      .filter((m) => m && typeof m === "object" && typeof m.key === "string" && typeof m.label === "string" && Array.isArray(m.rolling))
+      .filter((m) => m && typeof m === "object" && typeof m.key === "string" && typeof m.label === "string" && Array.isArray(m.rolling) && m.rolling.length <= MAX_DAYS)
+      .slice(0, MAX_MEASURES)
       .map((m) => ({
         key: m.key,
         label: m.label,
@@ -46,8 +50,9 @@
         change: num(m.change),
         verdict: ["better", "worse", "same"].includes(m.verdict) ? m.verdict : null,
         rolling: m.rolling.map((v, i) => ({ day: dayKey(since, i), value: num(v), n: count(m.rollingN?.[i]) })),
-        points: (Array.isArray(m.points) ? m.points : []).filter((p) => Array.isArray(p) && at(p[0])).map(([i, value, n]) => ({ day: at(i), value: num(value), n: count(n) })),
+        points: (Array.isArray(m.points) ? m.points : []).slice(0, MAX_DAYS).filter((p) => Array.isArray(p) && at(p[0])).map(([i, value, n]) => ({ day: at(i), value: num(value), n: count(n) })),
         markers: (Array.isArray(m.markers) ? m.markers : [])
+          .slice(0, MAX_DAYS)
           .filter((k) => Array.isArray(k) && at(k[0]))
           .map(([i, n, dashed, changes]) => ({ day: at(i), count: count(n), dashed: dashed === 1, changes: Array.isArray(changes) ? changes.filter(Number.isSafeInteger) : [] })),
       }));
