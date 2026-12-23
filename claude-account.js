@@ -1,4 +1,4 @@
-// The Claude account a golem runs on, when its workshop has more than one (golemd names each): Mobile says "Claude account" with it, since Settings > Accounts is the hub account.
+// The AI account (Claude or Codex) a golem runs on, when its workshop has more than one (golemd names each): Mobile says "AI account" with it, since Settings > Accounts is the hub account.
 "use strict";
 
 const ClaudeAccount = (() => {
@@ -15,20 +15,20 @@ const ClaudeAccount = (() => {
     return flat.length > MAX_NAME ? `${flat.slice(0, MAX_NAME - 1)}…` : flat;
   }
 
-  const label = (account) => `Claude account: ${account}`;
+  const label = (account) => `AI account: ${account}`;
 
-  /** Each Claude account's plan bars from usage.accounts, at most 8 with a name; null with none (one account): the workshop's own weekly and 5-hour bars then. */
+  /** Each AI account's plan bars from usage.accounts, at most 8 with a name; null with none (one account): the workshop's own weekly and 5-hour bars then. */
   function groups(usage) {
     if (!Array.isArray(usage?.accounts)) return null;
     const kept = usage.accounts.slice(0, MAX_ACCOUNTS).map((a) => ({ account: name(a?.name), kind: ["personal", "company"].includes(a?.kind) ? a.kind : null, off: a?.off === true, weekly: a?.weekly ?? null, fiveHour: a?.fiveHour, stale: a?.stale === true })).filter((a) => a.account);
     return kept.length ? kept : null;
   }
 
-  /** The name as a tag: a tap spells out "Claude account: <name>" in place for 8 seconds (a meta line clips anything that floats) and does not open the card it sits in; screen readers always hear the words, title and aria-label carry them too. */
+  /** The name as a tag: a tap spells out "AI account: <name>" in place for 8 seconds (a meta line clips anything that floats) and does not open the card it sits in; screen readers always hear the words, title and aria-label carry them too. */
   function tag(h, account) {
     const said = label(account);
     let timer = null;
-    const node = h("span", { class: "account-tag", role: "note", title: said, "aria-label": said }, [h("span", { class: "account-said" }, "Claude account: "), account]);
+    const node = h("span", { class: "account-tag", role: "note", title: said, "aria-label": said }, [h("span", { class: "account-said" }, "AI account: "), account]);
     const close = () => (clearTimeout(timer), node.removeAttribute("data-open"));
     const open = (ms) => (node.setAttribute("data-open", ""), (timer = setTimeout(close, ms)));
     // Fleet redraws on every feed event: a tag drawn again inside its 8 seconds starts open.

@@ -1,8 +1,8 @@
 // Mobile's Admin > Stats (README "Stats"): golemd's factory measures from its sealed stats record, as rows in three groups, a detail page per row (chart, change markers, AI summary) and Compare for up to 3; the desktop's Admin > Stats (golemworks src/ui/admin-stats.js) read on a phone. Read only: summaries are made on the desktop.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.StatsView = factory();
-})(typeof self !== "undefined" ? self : this, () => {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./vendor/golemworks/stats-sums"), require("./vendor/golemworks/stats-pack"));
+  else root.StatsView = factory(root.StatsSums, root.StatsPack);
+})(typeof self !== "undefined" ? self : this, (StatsSums, StatsPack) => {
   "use strict";
 
   const SPANS = [4, 12, 26];
@@ -19,7 +19,7 @@
   const text = (v) => (typeof v === "string" ? v : null);
   const dayKey = (since, i) => new Date(Date.parse(`${since}T00:00:00Z`) + i * DAY_MS).toISOString().slice(0, 10);
 
-  /** The sealed body in the desktop report's shape (days as { day, value, n } from since, points and markers by date), dropping what is not a measure, change or summary; null when not a Stats record. */
+  /** The sealed body in the desktop report's shape (days as { day, value, n } from since, points and markers by date), dropping what is not a measure, change or summary; null when not a Stats record. records: what the filters sum again, null when none came. */
   function expand(body) {
     if (!body || typeof body !== "object" || body.v !== 1 || typeof body.since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.since) || !Array.isArray(body.measures)) return null;
     const since = body.since;
@@ -33,6 +33,7 @@
         ...(typeof m.family === "string" ? { family: m.family, window: text(m.window) || "" } : {}),
         unit: text(m.unit) || "",
         better: m.better === "lower" ? "lower" : "higher",
+        ...(num(m.scale) !== null && m.scale > 0 ? { scale: m.scale } : {}),
         precision: Number.isSafeInteger(m.precision) && m.precision >= 0 && m.precision <= 4 ? m.precision : 0,
         best: num(m.best) !== null && m.best > 0 ? m.best : null,
         note: text(m.note) || "",
@@ -60,7 +61,9 @@
       if (!s || typeof s !== "object" || id === "__proto__") continue;
       summaries[id] = { text: text(s.text), hidden: s.hidden === true, model: text(s.model), madeAt: text(s.madeAt), dataAsOf: text(s.dataAsOf), tokensIn: count(s.tokensIn), tokensOut: count(s.tokensOut), triedAt: text(s.triedAt), refused: text(s.refused) };
     }
-    return { asOf: text(body.asOf), since, stale: text(body.stale), measures, changes, untied, summaries };
+    const days = (measures[0]?.rolling || []).map((d) => d.day);
+    const records = StatsPack.unpack(body.records, { asOf: body.asOf, days, measures });
+    return { asOf: text(body.asOf), since, stale: text(body.stale), measures, changes, untied, summaries, records, areRecordsLeftOut: body.areRecordsLeftOut === true };
   }
 
   const cardOf = (m) => m.family || m.key;
@@ -175,13 +178,14 @@
     );
   }
 
-  // ---------- the screen: each part takes ui, screen()'s arguments as { h, report, view, redraw, lines } ----------
+  // ---------- the screen: each part takes ui, screen()'s arguments as { h, report, view, redraw, lines, filters }, report being the one the filters leave, with whole and picks (screen) ----------
 
   /** Opens a page: the rows, a card's detail (key: the card) or Compare (key: a measure to start with), at the top with focus on its first control. */
   function openPage(ui, page, key = null) {
     const { report, view } = ui;
     view.page = page;
     view.day = null;
+    view.menu = null;
     if (page === "detail") {
       view.key = key;
       view.window = report.measures.find((m) => cardOf(m) === key)?.key || key;
@@ -293,6 +297,58 @@
     return h("div", { class: "stats-plot" }, [chart, tip]);
   }
 
+  /** One menu's values as checkboxes, each with its PRs and golem runs over all work; a tick picks it at once. */
+  function filterValues(ui, field) {
+    const { h, filters, picks } = ui;
+    const picked = picks[field.key] || [];
+    // An unpicked value that no record holds is gone after the redraw: then its menu's button takes the focus, or the first menu's.
+    const focusAfter = (next, value) => {
+      const menu = StatsSums.choices(ui.whole.records, { ...picks, [field.key]: next }).find((f) => f.key === field.key);
+      const i = menu ? menu.values.findIndex((v) => v.value === value) : -1;
+      if (i >= 0) return `[data-action="filter-value"][data-key="${field.key}:${i}"]`;
+      return menu ? `[data-action="filter"][data-key="${field.key}"]` : '[data-action="filter"]';
+    };
+    const item = (v, i) => {
+      const isPicked = picked.includes(v.value);
+      const next = isPicked ? picked.filter((value) => value !== v.value) : [...picked, v.value];
+      const key = `${field.key}:${i}`;
+      const onchange = () => {
+        filters.keep({ ...filters.picks, [field.key]: next });
+        ui.redraw({ focus: focusAfter(next, v.value) });
+      };
+      const box = h("input", { type: "checkbox", "data-action": "filter-value", "data-key": key, checked: isPicked, onchange });
+      return h("label", { class: "stats-filter-value" }, [box, h("span", {}, v.label), h("span", { class: "note" }, v.n.toLocaleString())]);
+    };
+    return h("div", { class: "stats-filter-values", role: "group", "aria-label": `${field.label}, each with its PRs and golem runs over all work` }, field.values.map(item));
+  }
+
+  /** The filters, at the top of every page: a button per menu, the open one's values under them, and what the picks leave. */
+  function filterBar(ui) {
+    const { h, report, whole, view, picks, filters } = ui;
+    if (!whole.records) return whole.areRecordsLeftOut ? h("p", { class: "note" }, "These Stats were too big to send with their filters. The desktop has them.") : null;
+    const fields = StatsSums.choices(whole.records, picks);
+    const button = (field) => {
+      const names = field.values.filter((v) => picks[field.key]?.includes(v.value)).map((v) => v.label);
+      const isOpen = view.menu === field.key;
+      const toggle = changeView(ui, { menu: isOpen ? null : field.key }, "filter", field.key);
+      return h("button", { type: "button", class: `small stats-filter${names.length ? " active" : ""}`, "data-action": "filter", "data-key": field.key, "aria-expanded": String(isOpen), onclick: toggle }, [
+        h("span", { class: "stats-filter-name" }, `${field.label}: `),
+        h("span", { class: "stats-filter-picked" }, names.length > 1 ? `${names.length} picked` : names[0] || "All"),
+      ]);
+    };
+    const clear = () => {
+      filters.keep({});
+      view.menu = null;
+      ui.redraw({ focus: '[data-action="filter"]' });
+    };
+    const open = fields.find((field) => field.key === view.menu);
+    return h("section", { class: "stats-filters", "aria-label": "Filters" }, [
+      h("div", { class: "stats-filter-bar" }, [...fields.map(button), report.matched ? h("button", { type: "button", class: "small", "data-action": "clear-filters", onclick: clear }, "Clear filters") : null]),
+      open ? filterValues(ui, open) : null,
+      report.matched ? h("p", { class: "note" }, `${StatsSums.leftInWords(report.matched)}. A PR counts under the golem that made it. Targets and change marks are for all work.`) : null,
+    ]);
+  }
+
   /** Hide change lines: the viewer's choice, kept by the app (ui.lines). */
   function hideLinesBox(ui) {
     const focus = '[data-action="hide-lines"][data-key="lines"]';
@@ -312,6 +368,7 @@
   /** A card's or a compare set's AI summary, under the id golemd keeps it by: the card's key (a fix family's, for all its windows) or compare:<keys>. */
   function summarySection(ui, id) {
     const { h } = ui;
+    if (ui.report.matched) return h("p", { class: "note" }, "The AI summary is for all work: clear the filters to read it.");
     const kept = ui.report.summaries[id];
     const out = [h("h3", {}, "AI summary")];
     if (kept?.hidden) out.push(h("p", { class: "note" }, "A workspace sends names only, so summaries show on the desktop."));
@@ -373,7 +430,7 @@
     const { h } = ui;
     const change =
       m.change === null
-        ? h("span", { class: "note stats-row-change" }, "no change yet")
+        ? h("span", { class: "note stats-row-change" }, m.thin ? "too few to compare" : "no change yet")
         : h("span", { class: `stats-row-change stats-${m.verdict}` }, `${signed(m, m.change)}, ${m.verdict}`);
     return h("button", { type: "button", class: "stats-row", "data-key": cardOf(m), onclick: () => openPage(ui, "detail", cardOf(m)) }, [
       h("span", { class: "stats-row-name" }, [cardName(m), m.family ? h("span", { class: "note" }, ` in ${m.window}`) : null]),
@@ -417,6 +474,7 @@
       h("p", { class: "stats-versus" }, [
         h("span", { class: "stats-row-figure" }, shown(m, m.thisWeek.value)),
         h("span", { class: "note" }, ` this week (n ${m.thisWeek.n}), ${shown(m, m.before.value)} the 3 weeks before (n ${m.before.n})`),
+        m.thin ? h("span", { class: "note" }, ", too few to compare") : null,
         m.change === null ? null : h("span", { class: `stats-${m.verdict}` }, ` ${signed(m, m.change)}, ${m.verdict}`),
       ]),
       windows,
@@ -536,16 +594,19 @@
     ];
   }
 
-  /** The Stats screen for one report, drawn with the app's h(); view ({ page: rows | detail | compare, key, window, weeks, picked, scale, day }) changes in place, then redraw({ top, focus }): top on a new page, focus the control to put focus back on. lines: { hidden, hide(on) }, the viewer's choice to hide the change lines, kept by the app. */
-  function screen(h, report, view, redraw, lines = { hidden: false, hide() {} }) {
-    const ui = { h, report, view, redraw, lines };
+  /** The Stats screen for one report, drawn with the app's h(); view ({ page: rows | detail | compare, key, window, weeks, picked, scale, day, menu }) changes in place, then redraw({ top, focus }): top on a new page, focus the control to put focus back on. lines: { hidden, hide(on) }, the viewer's choice to hide the change lines, and filters: { picks: { field: [values] }, keep(picks) }, both kept by the app. */
+  function screen(h, whole, view, redraw, lines = { hidden: false, hide() {} }, filters = { picks: {}, keep() {} }) {
+    // A pick kept for a menu these Stats do not have would leave nothing, with no menu to undo it.
+    const known = new Set((whole.records?.fields || []).map((field) => field.key));
+    const picks = Object.fromEntries(Object.entries(StatsSums.active(filters.picks)).filter(([key]) => known.has(key)));
+    const ui = { h, report: StatsSums.filtered(whole, picks), whole, view, redraw, lines, filters, picks };
     const pages = { detail: detailPage, compare: comparePage };
     const page = Object.hasOwn(pages, view.page) ? pages[view.page] : listPage;
-    return h("div", { class: "stats" }, page(ui));
+    return h("div", { class: "stats" }, [filterBar(ui), ...page(ui)]);
   }
 
-  /** A new screen's state: the rows, 12 weeks, indexed. */
-  const newView = () => ({ page: "rows", key: null, window: null, weeks: 12, picked: [], scale: "index", day: null });
+  /** A new screen's state: the rows, 12 weeks, indexed, no filter menu open. */
+  const newView = () => ({ page: "rows", key: null, window: null, weeks: 12, picked: [], scale: "index", day: null, menu: null });
 
   return { expand, groups, shown, indexed, ownScale, windowOf, screen, newView, SPANS, COMPARE_MAX };
 });

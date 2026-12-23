@@ -129,6 +129,49 @@
     return { workshopId, id, sealed: acts.seal(workshopId, "start-task", id, { taskId: task.id, shown }) };
   }
 
+  const PROPOSAL = ["workspaces", "projects", "buckets", "order", "unpin", "aging", "maxWaitMinutes"];
+  function orderChange({ proposal, seen } = {}) {
+    const fields = Object.keys(proposal || {});
+    if (!fields.length || fields.some((f) => !PROPOSAL.includes(f)) || typeof seen !== "string" || !seen) throw new Error("a run order change names what changes and the order it was made from");
+    return { proposal, seen };
+  }
+
+  /** Golem Priority's Apply ({ proposal, seen }), sealed as kind golem-priority under an id of its own; seen is the version of the order Mobile showed. There is no plain one. */
+  function priorityApply(acts, workshopId, change) {
+    const id = acts.uuid();
+    return { id, sealed: acts.seal(workshopId, "golem-priority", id, orderChange(change)) };
+  }
+
+  /** The same change asked as a preview: kind priority-ask, which golemd never takes as an Apply. */
+  function priorityAsk(acts, workshopId, change) {
+    const id = acts.uuid();
+    return { id, sealed: acts.seal(workshopId, "priority-ask", id, orderChange(change)) };
+  }
+
+  /** Start now, Cancel or a move on a queued launch, sealed as kind queue-act; a move says where Mobile showed it (from). */
+  function queueAct(acts, workshopId, { queueId, action, from, place, bucket }) {
+    const startsOrCancels = action === "start" || action === "cancel";
+    const toAPlace = Number.isSafeInteger(place) && place >= 1;
+    const moves = action === "move" && Boolean(from) && toAPlace;
+    if (typeof queueId !== "string" || !(startsOrCancels || moves)) throw new Error("a queued launch is started, canceled or moved to a place");
+    const act = { queueId, action };
+    if (moves) Object.assign(act, { from, place }, bucket ? { bucket } : {});
+    const id = acts.uuid();
+    return { id, sealed: acts.seal(workshopId, "queue-act", id, act) };
+  }
+
+  /** Archive on the Threads list ({ parent, seq } as this phone showed it, or { allRead } with [first message, newest reply] of each thread it shows as read), sealed as kind quiet-archive under an id of its own; Undo and Move back ({ parents }) as quiet-unarchive; a thread's seen mark ({ parent, seq, seen: true }) as quiet-seen, and Mark unread ({ unread: a message's seq }) as quiet-unread. */
+  function threadsMove(acts, workshopId, { parent, seq, seen, unread, allRead, parents }) {
+    const isNumber = (n) => Number.isSafeInteger(n) && n > 0;
+    const id = acts.uuid();
+    const sealed = (kind, body) => ({ id, sealed: acts.seal(workshopId, kind, id, body) });
+    if (Array.isArray(parents) && parents.length && parents.every(isNumber)) return sealed("quiet-unarchive", { parents });
+    if (Array.isArray(allRead) && allRead.length && allRead.flat().every(isNumber)) return sealed("quiet-archive", { allRead: true, threads: allRead });
+    if (isNumber(unread)) return sealed("quiet-unread", { seq: unread });
+    if (!isNumber(parent) || !isNumber(seq)) throw new Error("a thread is archived by its message numbers");
+    return sealed(seen ? "quiet-seen" : "quiet-archive", { parent, seq });
+  }
+
   function memoryMemo() {
     const map = new Map();
     return { get: (k) => map.get(k) ?? null, set: (k, v) => map.set(k, v) };
@@ -153,5 +196,5 @@
     };
   }
 
-  return { create, openThread, localMemo, plainFor, projectMove, workspaceMove, taskStart };
+  return { create, openThread, localMemo, plainFor, projectMove, workspaceMove, taskStart, priorityApply, priorityAsk, queueAct, threadsMove };
 });

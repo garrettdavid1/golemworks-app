@@ -1,19 +1,18 @@
 // Encrypted feed on the phone (README "Encrypted feed"): opens the sealed records a keyed workshop sends and fills in what the hub can no longer read.
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.GolemworksSealed = factory();
-})(typeof self !== "undefined" ? self : this, () => {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./run-order"));
+  else root.GolemworksSealed = factory(root.RunOrder);
+})(typeof self !== "undefined" ? self : this, ({ BUCKETS, ofWorkshop, byRunOrder }) => {
   const SEEN = "golemworks-sealed-seen";
   // As src/waiting.js sections: Waiting on you, golems' needs and overlords' posts above every task, then priority, kind, due or since.
   const RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
   const KIND_ORDER = ["stopped", "paused", "gate", "permission", "plan", "question", "dialog", "ask", "needs", "pr", "draft", "other", "proposed", "task", "followup"];
-  const TASK_KINDS = new Set(["proposed", "task", "followup"]);
   const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
 
   function sections(items) {
     const order = (kind) => KIND_ORDER.indexOf(kind);
-    const isTask = (item) => (TASK_KINDS.has(item.kind) ? 1 : 0);
-    const ranked = [...items].sort((a, b) => isTask(a) - isTask(b) || (RANK[a.priority] ?? 2) - (RANK[b.priority] ?? 2) || order(a.kind) - order(b.kind) || String(a.due || a.since || "").localeCompare(String(b.due || b.since || "")));
+    const inRunOrder = byRunOrder(items);
+    const ranked = [...items].sort((a, b) => inRunOrder(a, b) || (RANK[a.priority] ?? 2) - (RANK[b.priority] ?? 2) || order(a.kind) - order(b.kind) || String(a.due || a.since || "").localeCompare(String(b.due || b.since || "")));
     const people = new Map();
     for (const item of ranked.filter((i) => i.kind === "followup")) {
       if (!people.has(item.person)) people.set(item.person, []);
@@ -23,6 +22,25 @@
       now: ranked.filter((i) => i.tier === "now" && i.kind !== "followup"),
       people: [...people].map(([person, list]) => ({ person, items: list })).sort((a, b) => a.person.localeCompare(b.person)),
       later: ranked.filter((i) => i.tier === "later"),
+    };
+  }
+
+  /** A run order body with every part a list, and golems that are none dropped. */
+  function priorityBody(body) {
+    const named = (rows) => list(rows).filter((r) => r && typeof r === "object" && typeof r.name === "string" && r.name).map((r) => ({ ...r, slot: list(r.slot).filter((j) => j && typeof j === "object") }));
+    const golems = named(body?.golems).filter((g) => BUCKETS.includes(g.bucket) && Number.isSafeInteger(g.place) && g.place >= 1).sort((a, b) => a.place - b.place);
+    const steps = list(body?.aging?.steps).filter((s) => Number(s?.minutes) > 0 && Number.isInteger(s?.places));
+    return {
+      version: typeof body?.version === "string" ? body.version : null,
+      golems,
+      standing: named(body?.standing),
+      watchers: named(body?.watchers),
+      workspaces: list(body?.workspaces).filter((w) => typeof w?.name === "string").map((w) => ({ name: w.name, priority: Number.isInteger(w.priority) ? w.priority : null })),
+      projects: list(body?.projects).filter((p) => typeof p?.key === "string" && typeof p?.name === "string"),
+      rules: list(body?.rules).filter((r) => BUCKETS.includes(r?.bucket)).map((r) => ({ ...r, golems: list(r.golems).filter((n) => typeof n === "string") })),
+      queue: list(body?.queue).filter((q) => typeof q?.id === "string" && typeof q?.name === "string" && BUCKETS.includes(q.bucket)),
+      aging: { steps, maxWaitMinutes: Number(body?.aging?.maxWaitMinutes) || null, on: body?.aging?.on !== false },
+      ...(body?.preview === true ? { preview: true, moved: Number.isSafeInteger(body.moved) ? body.moved : 0 } : {}),
     };
   }
 
@@ -121,8 +139,8 @@
       const { body, seq } = E.decryptRecord(held.accountKeys, { accountId, workshopId, kind, id }, record);
       const key = JSON.stringify([accountId, workshopId, kind, id]);
       if (seen[key] > seq) throw Object.assign(new Error(`an older copy of this ${kind} (seq ${seq}, newest seen ${seen[key]})`), { code: "rolled-back" });
-      // A piece of audio is checked by its from, and a search's results by their own id, not remembered: one entry each would pile up.
-      if (kind !== "speech" && kind !== "chat-found" && seen[key] !== seq) {
+      // A piece of audio is checked by its from, and a search's results and a preview by their own id, not remembered: one entry each would pile up.
+      if (kind !== "speech" && kind !== "chat-found" && kind !== "priority-preview" && seen[key] !== seq) {
         seen[key] = seq;
         remember();
       }
@@ -220,6 +238,7 @@
         if (!body || !Array.isArray(body.entries)) return null;
         const entry = (e) => e && typeof e === "object" && typeof e.kind === "string";
         const object = (o) => o && typeof o === "object" && !Array.isArray(o);
+        const listed = (rows) => (Array.isArray(rows) ? rows : []).filter((t) => object(t) && Number.isInteger(t.seq) && Number.isInteger(t.count) && entry(t.first)).map((t) => ({ ...t, unread: Number.isInteger(t.unread) ? t.unread : 0, last: entry(t.last) ? t.last : null }));
         // Threads: each one's summary, first messages older than the feed, and where it was last seen; a golemd from before threads sends none.
         const threads = object(body.replies)
           ? {
@@ -228,10 +247,12 @@
               roots: Object.fromEntries((Array.isArray(body.roots) ? body.roots : object(body.roots) ? Object.values(body.roots) : []).filter((e) => entry(e) && Number.isInteger(e.seq)).map((e) => [e.seq, e])),
               replySeen: object(body.replySeen) ? Object.fromEntries(Object.entries(body.replySeen).filter(([, n]) => Number.isInteger(n))) : {},
               // The Threads list, newest reply first: each thread's summary and a line of its first message and newest reply.
-              ...(Array.isArray(body.threads) ? { threads: body.threads.filter((t) => object(t) && Number.isInteger(t.seq) && Number.isInteger(t.count) && entry(t.first)).map((t) => ({ ...t, unread: Number.isInteger(t.unread) ? t.unread : 0, last: entry(t.last) ? t.last : null })) } : {}),
+              ...(Array.isArray(body.threads) ? { threads: listed(body.threads) } : {}),
               ...(Number.isInteger(body.threadsUnread) ? { threadsUnread: body.threadsUnread } : {}),
               // A golemd that takes quiet-unread says so; Mobile shows Mark unread only then.
               ...(body.marksUnread === true ? { marksUnread: true } : {}),
+              // The same for quiet-archive; the newest archived threads come apart, with how many there are.
+              ...(body.archives === true ? { archives: true, archivedThreads: listed(body.archivedThreads), archivedCount: Number.isInteger(body.archivedCount) ? body.archivedCount : 0, archiveRev: Number.isInteger(body.archiveRev) ? body.archiveRev : 0 } : {}),
             }
           : {};
         return { ...(body.voice === true ? { voice: true } : {}), golemId: typeof body.golemId === "string" ? body.golemId : null, entries: body.entries.filter(entry), last: body.last ?? null, ...threads };
@@ -268,6 +289,24 @@
         .map((p) => ({ key: p.key, name: p.name, workspace: text(p.workspace) || "General", state: text(p.state), priority: p.priority, met: count(p.met), of: count(p.of), due: typeof p.due === "string" && /^\d{4}-\d{2}-\d{2}/.test(p.due) ? p.due.slice(0, 10) : null, late: count(p.late), needsYou: count(p.needsYou), running: count(p.running), ...(p.namesOnly === true ? { namesOnly: true } : { next: text(p.next) }) }))
         .sort((a, b) => a.priority - b.priority);
       return { open: rows.length, projects: rows };
+    }
+
+    /** A workshop's run order (public/priority-list.js reads it) from its sealed priority record; null when none came, { problem } when it does not open here. */
+    async function priority(accountId, workshopId, got) {
+      if (!got?.sealed) return null;
+      try {
+        return priorityBody(open(await keys(), accountId, workshopId, "priority", "current", got.sealed));
+      } catch (error) {
+        return { problem: error.code === "no-key" ? "this device isn't approved yet: approve it from another device" : error.code === "rolled-back" ? "the hub served an older copy of the run order" : "the run order did not open here (changed, moved or under a key this device does not hold)" };
+      }
+    }
+
+    /** golemd's answer to the preview sealed under id: the run order after the change, with each golem's place before it (was); throws golemd's own reason when it refuses the change. */
+    async function priorityPreview(accountId, workshopId, id, got) {
+      if (!got?.sealed) throw new Error("the hub sent this preview in a form Mobile here can't check");
+      const body = open(await keys(), accountId, workshopId, "priority-preview", id, got.sealed);
+      if (typeof body?.problem === "string") throw new Error(body.problem);
+      return priorityBody(body);
     }
 
     /** A workshop's Stats (Admin > Stats, the operator's) from its sealed stats record, as the body golemd sealed ({ v, since, measures, ... }: public/stats-view.js expand reads it); null when none came, { problem } when it does not open here. */
@@ -344,12 +383,12 @@
       if (!view || !sealedOnes.length) return view;
       const items = [...list(view.now), ...list(view.people).flatMap((p) => list(p.items)), ...list(view.later)];
       for (const w of sealedOnes) {
-        for (const item of w.waiting) items.push({ ...item, tier: item.tier === "later" ? "later" : "now", priority: RANK[item.priority] === undefined ? "normal" : item.priority, url: typeof item.url === "string" && PR_URL.test(item.url) ? item.url : null, workshopId: w.id, workshop: w.name, online: w.online });
+        for (const item of ofWorkshop(w.waiting, list(w.golems))) items.push({ ...item, tier: item.tier === "later" ? "later" : "now", priority: RANK[item.priority] === undefined ? "normal" : item.priority, url: typeof item.url === "string" && PR_URL.test(item.url) ? item.url : null, workshopId: w.id, workshop: w.name, online: w.online });
       }
       return { ...view, ...sections(items) };
     }
 
-    return { feed, history, quiet, commands, projects, stats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
+    return { feed, history, quiet, commands, projects, priority, priorityPreview, stats, artifacts, artifactText, speech, chatFound, waiting, wasSealed };
   }
 
   return { create, sections, fromTasks, withTasks, cleanMerged };

@@ -52,12 +52,12 @@
     const line = (e) => e && { seq: e.seq, kind: e.kind, at: e.at, text: String(e.text || "") };
     return Object.entries(view.replies)
       .map(([seq, summary]) => ({ seq: Number(seq), ...summary, first: line(bySeq.get(Number(seq))), last: line(bySeq.get(summary.lastSeq)) }))
-      .filter((t) => t.first && t.count > 0)
+      .filter((t) => t.first && t.count > 0 && !t.archived)
       .sort((a, b) => (b.lastSeq || 0) - (a.lastSeq || 0));
   }
 
   /** Threads with replies not seen yet: the Threads button's count. */
-  const unread = (view) => (!threaded(view) ? 0 : Number.isInteger(view.threadsUnread) ? view.threadsUnread : Object.values(view.replies).filter((r) => r && r.unread > 0).length);
+  const unread = (view) => (!threaded(view) ? 0 : Number.isInteger(view.threadsUnread) ? view.threadsUnread : Object.values(view.replies).filter((r) => r && r.unread > 0 && !r.archived).length);
 
   /** The newest reply the thread shows, or its summary names when this record holds fewer: what seen marks up to. */
   const newest = (thread) => thread.entries.reduce((max, e) => (Number.isInteger(e.seq) ? Math.max(max, e.seq) : max), Number(thread.summary?.lastSeq) || 0);
@@ -67,7 +67,32 @@
     if (!threaded(view) || !view.replies[root]?.unread) return view;
     const out = { ...view, replies: { ...view.replies, [root]: { ...view.replies[root], unread: 0 } } };
     if (Array.isArray(view.threads)) out.threads = view.threads.map((t) => (t.seq === root ? { ...t, unread: 0 } : t));
-    if (Number.isInteger(view.threadsUnread)) out.threadsUnread = Math.max(0, view.threadsUnread - 1);
+    if (Array.isArray(view.archivedThreads)) out.archivedThreads = view.archivedThreads.map((t) => (t.seq === root ? { ...t, unread: 0 } : t));
+    // The count leaves archived threads out already.
+    if (Number.isInteger(view.threadsUnread) && !view.replies[root].archived) out.threadsUnread = Math.max(0, view.threadsUnread - 1);
+    return out;
+  }
+
+  /** A thread's one mark: ask (a question waits for the operator, before anything else), new (replies not seen) or read. */
+  const stateOf = (thread) => (thread.asking ? "ask" : thread.unread > 0 ? "new" : "read");
+
+  /** The record with this phone's own archives and Undos in it before golemd's next one says so. holds: by first message's seq, { archived, lastSeq, until, rev }, dropped once the record is as new as golemd's answer (rev, against its archiveRev), past until, or once something newer is in the thread. Till then one stays even when the record agrees: an older record may still be on its way after an Undo. */
+  function held(view, holds, now = Date.now()) {
+    if (!holds?.size || !view?.archives || !Array.isArray(view.threads)) return view;
+    const out = { ...view, threads: [...view.threads], archivedThreads: [...(view.archivedThreads || [])] };
+    for (const [seq, hold] of holds) {
+      const from = hold.archived ? out.threads : out.archivedThreads;
+      const to = hold.archived ? out.archivedThreads : out.threads;
+      const at = from.findIndex((t) => t.seq === seq);
+      if ((hold.archived && from[at]?.lastSeq > hold.lastSeq) || now > hold.until || view.archiveRev >= hold.rev) holds.delete(seq);
+      if (at < 0 || !holds.has(seq)) continue;
+      const [thread] = from.splice(at, 1);
+      to.push(thread);
+      const step = hold.archived ? 1 : -1;
+      out.archivedCount = Math.max(0, (out.archivedCount || 0) + step);
+      if (thread.unread > 0 && Number.isInteger(out.threadsUnread)) out.threadsUnread = Math.max(0, out.threadsUnread - step);
+    }
+    out.archivedThreads.sort((a, b) => b.lastSeq - a.lastSeq);
     return out;
   }
 
@@ -105,5 +130,5 @@
     };
   }
 
-  return { threaded, main, of, rootOf, landing, count, newest, read, list, unread, arrange, viewPrefs, ACK_WORDS };
+  return { threaded, main, of, rootOf, landing, count, newest, read, list, unread, arrange, viewPrefs, stateOf, held, ACK_WORDS };
 });

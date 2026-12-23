@@ -4,6 +4,7 @@
   /** key: the screen's #start/<key>; topic: the guide page behind its "More in the guide" link (per platform where they differ). */
   const STEPS = [
     { key: "need", title: "What the computer needs first", topic: "before-you-install" },
+    { key: "sac", title: "Check one Windows setting", topic: "install-windows", only: "windows" },
     { key: "install", title: "Install Golemworks", topic: { mac: "install-mac", windows: "install-windows" } },
     { key: "pair", title: "Pair and approve it", topic: "first-run" },
     { key: "second", title: "Add a second way in", topic: "sign-up" },
@@ -23,30 +24,33 @@
   }
 
   /** The address the phone shows for the computer: this page's, never a token (the computer makes its own command). */
-  const addressOf = (loc) => `${loc.host}${loc.pathname}#start/install`;
+  const addressOf = (loc) => `${loc.host}${loc.pathname}#start`;
 
-  const stepAt = (key) => Math.max(0, STEPS.findIndex((s) => s.key === key));
+  /** The steps for one kind of computer: a Mac has no Smart App Control. */
+  const stepsFor = (platform) => STEPS.filter((s) => !s.only || s.only === platform);
+  const stepAt = (key, platform) => Math.max(0, stepsFor(platform).findIndex((s) => s.key === key));
   const topicOf = (step, platform) => (typeof step.topic === "string" ? step.topic : step.topic[platform]);
 
   /** The screen for one step; ctx is what app.js's startView passes (address: this page's, never a token). */
   function view(ctx) {
     const { h } = ctx;
-    const at = stepAt(ctx.step);
-    const step = STEPS[at];
-    const body = { need, install, pair, second }[step.key](ctx);
+    const steps = stepsFor(ctx.platform);
+    const at = stepAt(ctx.step, ctx.platform);
+    const step = steps[at];
+    const body = { need, sac, install, pair, second }[step.key](ctx);
     const guide = h("a", { href: `${GUIDE}${topicOf(step, ctx.platform)}.html`, target: "_blank", rel: "noopener" }, "More in the guide");
     return [
       h("div", { class: "start", "data-start": step.key }, [
-        h("p", { class: "start-count" }, `Step ${at + 1} of ${STEPS.length}`),
+        h("p", { class: "start-count" }, `Step ${at + 1} of ${steps.length}`),
         h("h2", { class: "start-title" }, step.title),
         // The switch only where the computer changes the words: a phone sent to open this on the computer needs none.
         step.key === "need" || (step.key === "install" && (ctx.computer || ctx.install.here)) ? platformSwitch(ctx) : null,
         ...body,
         h("p", { class: "note" }, guide),
         h("div", { class: "start-actions" }, [
-          at ? h("button", { type: "button", onclick: () => ctx.go(STEPS[at - 1].key) }, "Back") : h("button", { type: "button", onclick: ctx.finish }, "Later"),
+          at ? h("button", { type: "button", onclick: () => ctx.go(steps[at - 1].key) }, "Back") : h("button", { type: "button", onclick: ctx.finish }, "Later"),
           h("span", { class: "grow" }),
-          at < STEPS.length - 1 ? h("button", { type: "button", class: "primary", onclick: () => ctx.go(STEPS[at + 1].key) }, "Next") : h("button", { type: "button", class: "primary", onclick: ctx.finish }, "Done"),
+          at < steps.length - 1 ? h("button", { type: "button", class: "primary", onclick: () => ctx.go(steps[at + 1].key) }, "Next") : h("button", { type: "button", class: "primary", onclick: ctx.finish }, "Done"),
         ]),
       ]),
     ];
@@ -65,25 +69,63 @@
   const item = (h, title, ...lines) => h("li", {}, [h("strong", {}, title), ...lines.map((line) => h("p", { class: "note" }, line))]);
   const mono = (h, text) => h("code", {}, text);
 
+  const link = (h, href, words) => h("a", { href, target: "_blank", rel: "noopener" }, words);
+
+  /** Both tools and the sign-in in one paste, each part as its maker's install page gives it (code.claude.com/docs/en/setup, git-scm.com/install). The full path: a new Claude Code is not on this terminal's PATH yet. */
+  const SETUP_LINE = {
+    windows: 'winget install --id Git.Git -e --source winget; irm https://claude.ai/install.ps1 | iex; & "$env:USERPROFILE\\.local\\bin\\claude.exe"',
+    mac: "xcode-select --install; curl -fsSL https://claude.ai/install.sh | bash; ~/.local/bin/claude",
+  };
+
   function need(ctx) {
     const { h, platform } = ctx;
-    const where = ctx.computer ? "On this computer" : "On the computer that will run golems";
+    const line = SETUP_LINE[platform];
     return [
-      h("p", {}, `${where}, set up these first. Golemworks checks them when it first opens.`),
+      h("p", {}, `Golems are AI helpers that run on ${ctx.computer ? "this computer" : "your computer"}. They need three things there first.`),
       h("ol", { class: "panel start-list" }, [
-        item(h, "Claude Code", "Install it with Anthropic's installer from code.claude.com.", [`Then open a new ${TERMINAL[platform]} (${OPEN_TERMINAL[platform]}), run `, mono(h, "claude"), " once and sign in with your Claude account or an API key."]),
-        platform === "mac"
-          ? item(h, "git", ["In Terminal, run ", mono(h, "git --version"), ". If macOS offers to install the command line developer tools, choose Install."], "Or get it from git-scm.com.")
-          : item(h, "git", "Install it from git-scm.com. Its installer also brings Git Bash, which golems use."),
-        item(h, "A Claude plan or API key of your own", "Golemworks runs several sessions at once on it."),
+        item(h, "A paid Claude plan", ["Claude is the AI, made by Anthropic. Pro is $20 a month; Max, from $100, lets golems do more at once. The free plan does not include Claude Code. An API key works instead of a plan. ", link(h, "https://claude.com/pricing", "See the plans")]),
+        item(h, "Claude Code", ["Anthropic's program that golems run on. It uses your plan. ", link(h, "https://code.claude.com/docs/en/setup", "Install page")]),
+        item(h, "git", ["A free program that keeps every version of your files, so a change can be undone. ", link(h, `https://git-scm.com/install/${platform}`, "Install page")]),
       ]),
-      h("p", { class: "note" }, "Optional: the GitHub command line tool (gh, from cli.github.com). Only flows that open pull requests use it."),
+      h("p", {}, `One line installs Claude Code and git, then opens Claude Code so you can sign in.${ctx.computer ? "" : " No need to type it: a later step opens this page on the computer, where you can copy it."}`),
+      h("div", { class: "panel stack" }, [
+        h("div", { class: "row" }, [h("div", { class: "grow stack" }, [h("span", { class: "rank-name" }, `${PLATFORMS[platform]} (${TERMINAL[platform]})`), h("span", { class: "invite-url" }, line)]), h("button", { type: "button", class: "small primary", onclick: () => ctx.install.copy(line) }, "Copy")]),
+      ]),
+      h("ol", { class: "start-steps" }, [
+        h("li", {}, `${ctx.computer ? "Open" : "On the computer, open"} ${TERMINAL[platform]}: ${OPEN_TERMINAL[platform]}.`),
+        h("li", {}, [`Paste the line and press ${ENTER[platform]}. `, platform === "mac" ? "If Apple's window opens, choose Install and let it finish." : "If Windows asks whether to allow git, choose Yes."]),
+        h("li", {}, "When Claude Code opens, sign in with your Claude account."),
+      ]),
+      h("p", { class: "note" }, ["Optional: the GitHub command line tool (gh, from ", link(h, "https://cli.github.com", "cli.github.com"), "). Only flows that open pull requests use it."]),
     ];
   }
 
-  /** Windows blocks the unsigned build while Smart App Control is on: said before the command runs, with where to look. */
-  const smartAppControl = (h) =>
-    h("p", { class: "note" }, "On Windows 11, check first: open Windows Security, then App & browser control, then Smart App Control settings. If it says On, Golemworks can't install on that PC yet: the command stops and installs nothing. You can turn it off there, which lowers protection for the whole PC, or wait for a signed build.");
+  /** A drawing of where the setting is: Windows' own three screens, the last with its three choices. */
+  const sacPicture = (h) => h("div", { class: "start-picture", role: "img", "aria-label": "Windows Security, then App & browser control, then Smart App Control settings, where one of On, Evaluation or Off is chosen" }, [
+    h("div", { class: "start-picture-bar" }, "Windows Security"),
+    h("div", { class: "start-picture-row" }, "App & browser control"),
+    h("div", { class: "start-picture-row" }, "Smart App Control settings"),
+    ...["On", "Evaluation", "Off"].map((name) => h("div", { class: `start-picture-choice${name === "Off" ? " picked" : ""}` }, name)),
+  ]);
+
+  /** Windows blocks the unsigned build while Smart App Control is on: its own screen, before the command runs. */
+  function sac(ctx) {
+    const { h } = ctx;
+    return [
+      h("p", {}, "Some Windows 11 PCs have Smart App Control, which blocks apps that are not code-signed. Golemworks is not signed yet, so look before you install."),
+      h("ol", { class: "start-steps" }, [
+        h("li", {}, "Press the Windows key, type Windows Security, press Enter."),
+        h("li", {}, "Choose App & browser control."),
+        h("li", {}, "Choose Smart App Control settings. If it is not there, this PC does not have it: press Next."),
+      ]),
+      sacPicture(h),
+      h("ul", { class: "panel start-list" }, [
+        item(h, "Off", "Nothing to do. Press Next."),
+        item(h, "Evaluation", "Golemworks installs now, but Windows may block it later."),
+        item(h, "On", "Golemworks can't install on this PC yet. You can turn it off here, which lowers protection for the whole PC, or wait for a signed version. If you are unsure, wait."),
+      ]),
+    ];
+  }
 
   function install(ctx) {
     const { h, platform } = ctx;
@@ -95,7 +137,7 @@
     if (!installable?.[platform]) return [h("p", { class: "note" }, `There is no ${PLATFORMS[platform]} build to install yet. Try again later, or pick the other computer above.`)];
     return [
       ...(ctx.computer ? [] : [h("p", {}, [`Get this line to the computer yourself${platform === "mac" ? ", for example with AirDrop," : ""} or type it there. Don't send it in a message or email: anyone with it can install your copy.`])]),
-      platform === "windows" ? smartAppControl(h) : null,
+      platform === "windows" ? h("p", { class: "note" }, ["If Smart App Control is on, the command stops and installs nothing. ", h("button", { type: "button", class: "link-button start-link", onclick: () => ctx.go("sac") }, "Check it first")]) : null,
       commandPanel(ctx),
       h("ol", { class: "start-steps" }, [
         h("li", {}, `Open ${TERMINAL[platform]} on the ${COMPUTER[platform]}: ${OPEN_TERMINAL[platform]}.`),
@@ -117,9 +159,12 @@
         item(h, "On the computer, open this address in a browser", h("span", { class: "start-address" }, ctx.address)),
         item(h, "Press \"Sign in with passkey\"", "Choose to use a phone or tablet when the browser asks. It shows a QR code."),
         item(h, "Scan the QR code with this phone's camera", "Confirm on the phone the way it asks: Face ID, a fingerprint, or your password manager. Bluetooth must be on, on the phone and the computer.", "If the computer offers your passkey without a QR code (iCloud Keychain on the same Apple Account), just choose it."),
-        item(h, "This walkthrough opens on the computer", "With the install command and a Copy button."),
+        item(h, "This walkthrough opens on the computer", "With each line to paste and a Copy button."),
       ]),
-      smartAppControl(h),
+      h("div", { class: "panel stack" }, [
+        h("strong", {}, "If the QR code does not work"),
+        h("p", { class: "note" }, "Turn on Bluetooth on both, keep the phone beside the computer, and try Chrome, Edge or Safari on the computer. Still stuck? Show the command here and type it there."),
+      ]),
       h("div", { class: "row" }, [h("button", { type: "button", class: "small", onclick: ctx.install.showHere }, "Show the command on this phone instead")]),
     ];
   }
@@ -149,7 +194,7 @@
     return [
       h("p", {}, "When Golemworks first opens, it walks you through setup: the license, a check for Claude Code and git, and your workspace folder. Then it asks for your phone."),
       h("ol", { class: "panel start-list" }, [
-        item(h, "Pair", "On the computer's Mobile step, enter the hub address and the code from here, then click \"Pair with Mobile\"."),
+        item(h, "Pair", "On the computer's Mobile step, enter the code from here, then click \"Pair with Mobile\"."),
         item(h, "Approve", (ctx.computer ? "Mobile on your phone" : "This phone") + " then shows a request. Tap Start, check that both screens show the same 12-character code, and choose \"They match\" on both."),
         item(h, "Finish setup", "Golemworks adds three starter flows and starts your Overlord."),
       ]),
@@ -158,10 +203,11 @@
         : pairing
           ? h("div", { class: "panel stack" }, [
             h("div", { class: "code", "aria-label": `Pairing code ${pairing.code.split("").join(" ")}` }, pairing.code),
-            h("div", { class: "note" }, `Hub address: ${pairing.hub}`),
+            // Setup already holds Golemworks' own hub; only another hub's address has to be typed.
+            /^https:\/\/(hub\.)?golemworks\.app\/?$/.test(pairing.hub) ? null : h("div", { class: "note" }, `Hub address: ${pairing.hub}`),
             h("div", { class: "note" }, `Works once, until ${pairing.until}.`),
           ])
-          : h("div", { class: "panel stack" }, [h("p", { class: "note" }, "When the computer asks, get a code here. It works once, for 10 minutes."), h("div", { class: "row" }, [h("button", { type: "button", class: "primary", onclick: ctx.pair.newCode }, "Pair a workshop")])]),
+          : h("div", { class: "panel stack" }, [h("p", { class: "note" }, "When the computer asks for a code, press this. It works once, for 10 minutes."), h("div", { class: "row" }, [h("button", { type: "button", class: "primary", onclick: ctx.pair.newCode }, "Get the code")])]),
     ];
   }
 
@@ -178,7 +224,7 @@
     ];
   }
 
-  const GetStarted = { STEPS, deviceOf, addressOf, view, stepAt, topicOf };
+  const GetStarted = { STEPS, deviceOf, addressOf, view, stepsFor, stepAt, topicOf };
   root.GetStarted = GetStarted;
   if (typeof module !== "undefined") module.exports = GetStarted;
 })(typeof window !== "undefined" ? window : globalThis);

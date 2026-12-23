@@ -290,7 +290,7 @@ button.routine-name { background: none; border: 0; padding: 0; color: inherit; f
 .usage-account { margin-bottom: 10px; }
 .usage-account-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.8125rem; color: var(--muted); margin-bottom: 6px; }
 .usage-machine { padding-top: 10px; border-top: 1px solid var(--border); }
-/* Settings > Accounts is the hub account, so the words "Claude account" show on a tap and are always read aloud. */
+/* Settings > Accounts is the hub account, so the words "AI account" show on a tap and are always read aloud. */
 .account-tag { display: inline-block; padding: 0 6px; line-height: 1.4; border: 1px dotted var(--border); border-radius: 999px; cursor: help; }
 .account-tag[data-open] { color: var(--text); border-style: solid; }
 .account-tag:not([data-open]) .account-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -673,9 +673,11 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .bubble-reply:has(+ .bubble-ack) { margin-right: 0; }
 .bubble-ack { margin: -6px auto -6px 0; min-width: 32px; min-height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 16px; background: none; font-size: 0.9375rem; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .7; }
 .bubble-ack[aria-pressed="true"] { filter: none; opacity: 1; border-color: var(--border); background: var(--panel); cursor: default; }
+.bubble-latest { clear: both; margin: 8px 0 2px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--panel); overflow-wrap: anywhere; }
+.bubble-latest-who { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
 .bubble-replies { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 4px 0 1px; padding: 4px 0 0; min-height: 28px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--accent); font: inherit; font-size: 0.8125rem; font-weight: 700; text-align: left; cursor: pointer; width: 100%; }
 .bubble-replies time, .bubble-replies-flag { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
-.bubble-replies-flag { color: var(--waiting); }
+.bubble-replies-flag { color: var(--blocked); }
 .bubble-unread { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .replies-view { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + var(--edge-blur) + 6px) 16px max(12px, calc(env(safe-area-inset-bottom) + 12px - var(--frame-short, 0px))); background: var(--panel); }
 .replies-view > * { flex: none; }
@@ -693,14 +695,42 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 /* The Threads list over the chat: one row per thread, in the order and filter its bar picks (latest message first by default). Rows keep their full height (flex: none): the list is a scrolling column, and shrunk rows drew over the next one. */
 .threads-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 4px 6px; }
 .threads-sort { min-height: 44px; padding: 4px 8px; border-radius: 18px; color: var(--text); font: inherit; font-size: max(16px, 1rem); } /* 16px: iOS zooms into a smaller select */
-.threads-unread-only { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: none; color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.threads-pill { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: none; color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
 .threads-unread-only[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); }
 .threads-list { gap: 2px; padding: 6px 4px; }
 .replies-view .threads-list > :first-child { margin-top: 0; }
 .threads-item { flex: none; display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 44px; padding: 10px 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 0.9375rem; text-align: left; cursor: pointer; }
-.threads-item[data-unread] .threads-first .threads-text { font-weight: 700; }
+.threads-pill[hidden], .threads-bar[hidden] { display: none; }
+.threads-pill:disabled { opacity: 0.6; }
+/* A row slides left over its Archive button (row-swipe.js); up and down stay the list's own scroll. */
+.threads-row { flex: none; position: relative; overflow: hidden; border-bottom: 1px solid var(--border); }
+.threads-row .threads-item { position: relative; z-index: 1; border-bottom: 0; background: var(--bg); transition: transform 0.18s ease-out; }
+.threads-row.can-archive .threads-item { touch-action: pan-y; }
+.threads-row.swiping .threads-item { transition: none; }
+.threads-move { position: absolute; inset: 0 0 0 auto; width: 104px; border: 0; border-radius: 0; background: var(--panel-raised); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; }
+.threads-row.can-archive:has(.threads-move:focus-visible) .threads-item { transform: translateX(-104px); }
+.threads-move:focus-visible, .threads-row .threads-item:focus-visible { outline-offset: -3px; } /* inside: the row clips what is past it */
+.threads-status { position: absolute; left: 16px; right: 16px; bottom: max(16px, calc(env(safe-area-inset-bottom) + 16px - var(--frame-short, 0px))); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; min-height: 60px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel-raised); font-size: 0.875rem; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.threads-status.empty { opacity: 0; pointer-events: none; } /* in the page still: a screen reader hears words put into a line it already knows */
+.threads-status.error { border-color: var(--blocked); color: var(--blocked); }
+.threads-status .threads-pill { flex: none; border-color: var(--accent); color: var(--accent); }
+@media (hover: hover) {
+  .threads-row.can-archive:hover .threads-move { z-index: 2; inset: auto 8px 8px auto; width: auto; min-height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 16px; }
+  .threads-row.can-archive:hover:has(.threads-move:focus-visible) .threads-item { transform: none; }
+}
+.threads-row.put-away { display: flex; align-items: center; gap: 8px; }
+.threads-row.put-away .threads-item { flex: 1; min-width: 0; }
+.threads-row.put-away .threads-move { position: static; flex: none; width: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: none; }
+@media (prefers-reduced-motion: reduce) { .threads-row .threads-item { transition: none; } }
+/* A thread's one mark: a question waiting (red), new replies (green), read (gray); its word says the same. */
+.threads-row .threads-item { --mark: var(--idle); padding-left: 14px; box-shadow: inset 3px 0 0 var(--mark); }
+.threads-row .threads-item[data-state="new"] { --mark: var(--accent); }
+.threads-row .threads-item[data-state="ask"] { --mark: var(--blocked); }
+.threads-item[data-state="new"] .threads-first .threads-text, .threads-item[data-state="ask"] .threads-first .threads-text { font-weight: 700; }
+.thread-mark { flex: none; align-self: center; width: 10px; height: 10px; border-radius: 50%; background: var(--mark); }
+[data-state="ask"] .thread-mark { width: 1rem; height: 1rem; margin: 0 -3px; border-radius: 5px; color: var(--blocked-text); font-size: 0.75rem; font-weight: 800; line-height: 1.3334; text-align: center; }
+.thread-word { color: var(--mark); font-weight: 700; }
 .threads-first, .threads-last { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.threads-first .bubble-unread { align-self: center; }
 .threads-who { flex: none; color: var(--muted); font-size: 0.8125rem; font-weight: 700; }
 .threads-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .threads-name .threads-text { font-weight: 600; }
@@ -895,6 +925,16 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .start-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
 .start code { font-family: var(--mono); font-size: 0.92em; }
 .start-address { display: block; margin-top: 4px; font-family: var(--mono); font-size: 0.9375rem; font-weight: 700; color: var(--text); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+/* Where Windows keeps Smart App Control, drawn: its window's bar, the two places to press, its three choices. */
+.start-picture { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--panel-raised); font-size: 0.875rem; }
+.start-picture-bar { padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); font-weight: 700; }
+.start-picture-row { margin: 8px 12px 0; padding: 8px 10px; border: 2px solid var(--accent); border-radius: 6px; }
+.start-picture-row::after { content: "›"; float: right; color: var(--muted); }
+.start-picture-choice { margin: 8px 12px 0 28px; display: flex; align-items: center; gap: 8px; }
+.start-picture-choice:last-child { margin-bottom: 12px; }
+.start-picture-choice::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); box-sizing: border-box; }
+.start-picture-choice.picked::before { border: 4px solid var(--accent); }
+.start-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .start-done { color: var(--accent); font-weight: 700; }
 .start .note a { color: var(--accent); text-underline-offset: 2px; }
 .start-actions { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
@@ -929,6 +969,16 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 /* Admin > Stats on a phone (public/stats-view.js, README "Stats"): Accounts | Stats, the rows, a row's chart and Compare. */
 .segments.admin-switch button, .segments.stats-switch button { min-height: 36px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
 .segments.admin-switch button[aria-pressed="true"], .segments.stats-switch button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.stats-filters { margin: 0 0 12px; }
+.stats-filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.stats-filter { display: inline-flex; gap: 4px; max-width: 100%; }
+.stats-filter::after { content: "▾"; color: var(--muted); }
+.stats-filter[aria-expanded="true"]::after { content: "▴"; }
+.stats-filter.active, .stats-filter[aria-expanded="true"] { border-color: var(--accent); }
+.stats-filter-name { color: var(--muted); }
+.stats-filter-picked { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.stats-filter-values { display: grid; margin: 0 0 8px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.stats-filter-value { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
 .stats-group { margin: 14px 0 0; }
 .stats-rows { display: grid; gap: 8px; }
 .stats-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; text-align: left; }
@@ -979,3 +1029,37 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .stats-key::before { content: ""; display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; background: var(--accent); }
 .stats-key-1::before { background: var(--working); }
 .stats-key-2::before { background: var(--ask); }
+
+/* Golem Priority (public/priority-list.js): the run order as a lane that swipes sideways, then the golems by bucket, as on the desktop. */
+.group-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.group-row .group { min-width: 0; }
+.bucket-dot { flex: none; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--working); }
+.bucket-dot.urgent { background: var(--blocked); }
+.bucket-dot.background { background: var(--idle); }
+.priority-band { display: flex; align-items: center; }
+.priority-lane { display: flex; gap: 8px; margin: 0; padding: 2px 0 8px; overflow-x: auto; list-style: none; overscroll-behavior-x: contain; }
+.priority-chip { flex: 0 0 130px; display: flex; flex-direction: column; gap: 4px; min-height: 104px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--working); border-radius: 12px; }
+.priority-chip.urgent { border-left-color: var(--blocked); }
+.priority-chip.background { border-left-color: var(--idle); }
+.priority-chip.moved, .priority-row.moved { border-color: var(--accent); }
+.priority-name { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.priority-bucket { display: flex; align-items: center; margin-top: auto; font-size: 0.8125rem; color: var(--muted); }
+.priority-place { flex: none; min-width: 1.6em; font-weight: 800; font-variant-numeric: tabular-nums; }
+.priority-shift { margin-left: 4px; font-size: 0.8125rem; color: var(--stale); white-space: nowrap; }
+.priority-shift.up { color: var(--accent); }
+.priority-apply { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 8px 0; background: var(--bg); }
+.priority-row { padding-left: 12px; }
+.priority-row:has(.handle) { padding-left: 4px; }
+.priority-row .grow { flex: 1; min-width: 0; }
+.priority-row .rank-name, .priority-why { white-space: normal; overflow-wrap: anywhere; }
+.priority-row .move { flex: none; min-width: 40px; min-height: 44px; }
+.priority-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.priority-controls select { width: auto; min-height: 36px; }
+.segments.priority-tabs button { min-height: 40px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.segments.priority-tabs button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.priority-apart, .priority-lift, .priority-rules { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.priority-apart li, .priority-rules li { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
+.priority-lift li { display: flex; align-items: center; gap: 6px; }
+.priority-lift input, .priority-max input { width: 4.5em; min-height: 44px; }
+.priority-max input { margin: 0 6px; }
+.priority-lift button { min-width: 44px; min-height: 44px; margin-left: auto; }
