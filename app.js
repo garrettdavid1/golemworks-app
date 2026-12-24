@@ -291,7 +291,7 @@
   const opened = (what, ...args) => (sealed ? sealed[what](...args) : args.at(-1));
 
   // Send a request's form (public/requests.js); it keeps what was typed across re-renders.
-  const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => (DESKTOP_REPORT ? "report" : DESKTOP ? null : lastScreen), rerender: () => render(), operator: () => Boolean(me?.operator) }) : null;
+  const requestForm = typeof RequestForm !== "undefined" ? RequestForm.create({ h, api: (...args) => api(...args), desktop: DESKTOP, build: document.querySelector('meta[name="golemworks-build"]')?.content || "dev", lastScreen: () => (DESKTOP_REPORT ? "report" : DESKTOP ? null : lastScreen), rerender: () => render(), relist: () => showRequests(), operator: () => Boolean(me?.operator), pager: ListPager }) : null;
 
   /** This device's time zone, as a query value. */
   const timeZone = () => encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
@@ -706,6 +706,11 @@
       feed = next;
       pruneAskMarks();
       markAnswered();
+      // Another tab can sign someone else in here, and every poll then answers for them: Send feedback changes hands with it.
+      if (me?.signedIn && next.accountId && requestForm?.belongsTo(next.accountId) && onReport()) {
+        render();
+        if (me.requests) requestForm.load();
+      }
       quietPolled(next.workshops);
       reviveStream();
       redrawHeld();
@@ -926,10 +931,10 @@
 
   // Each kind of needs-you: its label, and one line on what an answer does (the phone answers every one of them).
   const KIND = {
-    permission: ["Permission", "Pick what the desktop would: Yes runs it. A reply alone says No and tells the golem why."],
-    plan: ["Plan", "Pick how to go on, or reply to keep it planning with your note."],
+    permission: ["Permission", "Pick what the desktop would: Yes runs it. A reply that starts with No turns it down and says why; any other words leave it open."],
+    plan: ["Plan", "Pick how to go on, or reply with what to change: it keeps planning with your note. A reply that reads as a yes leaves it open; pick Yes to approve it."],
     question: ["Question", "Pick an answer, add words if you like, and Send: they go in together as the answer."],
-    dialog: ["Dialog", "Pick an option, or reply to cancel it and say why."],
+    dialog: ["Dialog", "Pick an option. A reply that starts with No cancels it and says why; any other words leave it open."],
     gate: ["Gate", "Approve moves the flow on. Hold sends it back with your note. A reply alone asks the golem without deciding."],
     stopped: ["Stopped", "Resume starts the Overlord's session again, as the desktop's Resume does. Words sent with it wait until it is back."],
     flag: ["Needs you", "Reply, or tell it you'll do it at the PC."],
@@ -1020,8 +1025,17 @@
     await load();
   }
 
-  /** What a reply box asks for, by the kind of need. */
-  const replyPlaceholder = (ask) => (ask.kind === "gate" ? "A note (Hold needs one)" : ask.kind === "permission" ? "Why not (a reply alone says No)" : ask.kind === "question" ? (AskContext.menu(ask) || ask.options?.length ? "Or type an answer" : "Your answer, in your words") : ask.kind === "stopped" ? "A message for when it is back (optional)" : ask.options?.length ? "Write a reply, or a note with your pick" : "Write a reply");
+  /** What a reply box asks for, by the kind of need; a kind not here takes any reply. */
+  const REPLY_HINT = {
+    gate: () => "A note (Hold needs one)",
+    permission: () => "Start with No to refuse",
+    dialog: () => "Start with No to refuse",
+    plan: () => "Or say what to change",
+    question: (ask) => (AskContext.menu(ask) || ask.options?.length ? "Or type an answer" : "Your answer, in your words"),
+    stopped: () => "A message for when it is back (optional)",
+  };
+  const anyReplyHint = (ask) => (ask.options?.length ? "Write a reply, or a note with your pick" : "Write a reply");
+  const replyPlaceholder = (ask) => (Object.hasOwn(REPLY_HINT, ask.kind) ? REPLY_HINT[ask.kind] : anyReplyHint)(ask);
   /** The thread's reply box: one line on a phone, under the question's own options. */
   const boxPlaceholder = (ask) => (ask.options?.length && ["ask", "flag", "status", "unknown"].includes(ask.kind) ? "Or your own answer" : replyPlaceholder(ask));
   /** A later card's answer box, under its options when it has them. */
@@ -4020,9 +4034,21 @@
     return page ? page.parts.flatMap(settingsPart) : [h("h2", { class: "group" }, "Settings"), settingsList()];
   }
 
-  /** The desktop's Send feedback view: the form alone, under the page's own title. */
+  /** Puts the fresh Your requests list on an open Send feedback page, leaving the form as it is. */
+  function showRequests() {
+    if (!onReport() || !me?.signedIn) return;
+    const old = document.getElementById("your-requests-panel");
+    const next = requestForm.mine();
+    if (old && next) old.replaceWith(next);
+    else if (next) main.append(next);
+    else old?.remove();
+  }
+
+  const onReport = () => DESKTOP_REPORT || (screen === "overlords" && settingsPage === "report");
+
+  /** Send feedback, on the phone and the desktop: the form, then what became of the account's own requests. */
   function reportView() {
-    return settingsPart("requests").slice(1);
+    return [...settingsPart("requests").slice(1), me?.requests ? requestForm?.mine() : null].filter(Boolean);
   }
 
   /** The Admin screen (#admin; the desktop's ?page=admin): every account, sign-up links and the Ban log, for the hub's operator only; on a phone, Stats too, behind an Accounts | Stats switch (the desktop app has its own Admin > Stats). The hub checks each route again. */
@@ -6338,6 +6364,7 @@
     // The desktop's Send to phone: its action opens once the list is loaded.
     const asked = screen === "admin" ? adminAskOf(params) : null;
     if (screen === "overlords" || screen === "start" || screen === "admin") refreshLists().then(() => (render(), asked && openAdminAsk(asked)));
+    if (onReport() && me?.requests) requestForm?.load();
     if (screen === "artifacts") loadArtifacts();
     if (screen === "tasks") loadTasks();
     if (screen === "waiting") loadWaiting();
@@ -6370,6 +6397,8 @@
       me = null;
       if (splash?.meFailed(error)) return;
     }
+    // A failed read counts as signed out: it also ends on Sign in, where someone else may be next. Another tab can switch accounts without one.
+    requestForm?.belongsTo(me?.signedIn ? me.account : null);
     // A browser signed in here before (set below on every start): it already knows Mobile, so the welcome waits for Settings.
     let knownDevice = true;
     try {
@@ -6443,8 +6472,11 @@
     events.addEventListener("open", () => {
       if (opened) (again(true), enroll?.refresh());
       if (opened) quietMissed();
+      if (opened && onReport() && me?.requests) requestForm?.load();
       opened = true;
     });
+    // One of the account's own requests has a new status: an open Send feedback shows it.
+    events.addEventListener("requests", () => onReport() && me?.requests && requestForm?.load());
     events.addEventListener("feed", () => again(false));
     // The Orchestrator's Quiet feed changed: only an open chat fetches it.
     events.addEventListener("quiet", quietMissed);

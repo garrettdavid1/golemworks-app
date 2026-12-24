@@ -960,6 +960,17 @@ a.task-email { display: inline-flex; align-items: center; min-height: 36px; padd
 .request-form .segmented { display: flex; flex-wrap: wrap; gap: 6px; }
 .request-form .segmented button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised)); color: var(--accent); font-weight: 700; }
 .request-form textarea { width: 100%; min-height: 64px; }
+.panel + .your-requests { margin-top: 12px; }
+.your-requests h2 { font-size: 1rem; margin: 0; }
+.your-requests ul { list-style: none; margin: 0; padding: 0; }
+.request-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); }
+.request-row p { margin: 0; overflow-wrap: anywhere; }
+.request-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.request-title { font-weight: 700; }
+.request-note { white-space: pre-wrap; }
+.request-status { color: var(--muted); }
+.request-status[data-status="planned"], .request-status[data-status="in-progress"] { color: var(--working); }
+.request-status[data-status="done"], .request-status[data-status="answered"] { color: var(--accent); }
 .request-form .check { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; }
 
 /* Admin: a banned account says so in the warning color. */

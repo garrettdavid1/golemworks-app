@@ -6,17 +6,20 @@
   "use strict";
 
   const SIZES = [25, 50, 100];
-  const places = new Map(); // list key -> { offset, of }: kept while the app is open, so coming back finds the page
+  const places = new Map(); // list key -> { offset, of, options (its rows-per-page choices, smallest first) }: kept while the app is open, so coming back finds the page
   const sizes = new Map(); // list key -> rows per page, when storage is closed
 
   const stored = (key) => `golemworks-page-size:${key}`;
+
+  const optionsOf = (key) => places.get(key)?.options || SIZES;
 
   function sizeOf(key) {
     let size = sizes.get(key);
     try {
       size ??= Number(localStorage.getItem(stored(key)));
     } catch {}
-    return SIZES.includes(size) ? size : SIZES[0];
+    const options = optionsOf(key);
+    return options.includes(size) ? size : options[0];
   }
 
   /** Sets rows per page and keeps the list's first shown row on the page. */
@@ -29,14 +32,15 @@
     if (place) place.offset = Math.floor(place.offset / size) * size;
   }
 
-  /** The page of groups ([{ items, ... }], shown one after another) to draw: each group's items on this page, with count, how many it has on every page. of names the filters; another one starts at the first page. A page past the end is the last one. */
-  function page(key, groups, of = "") {
+  /** The page of groups ([{ items, ... }], shown one after another) to draw: each group's items on this page, with count, how many it has on every page. of names the filters; another one starts at the first page. A page past the end is the last one. options: the rows-per-page choices of a list with taller rows. */
+  function page(key, groups, of = "", options = SIZES) {
+    const before = places.get(key);
+    places.set(key, { offset: 0, of, ...before, options });
     const size = sizeOf(key);
     const total = groups.reduce((sum, group) => sum + group.items.length, 0);
-    const before = places.get(key);
     const wanted = before && before.of === of ? before.offset : 0;
     const offset = Math.min(wanted, Math.max(0, Math.ceil(total / size) - 1) * size);
-    places.set(key, { offset, of });
+    places.set(key, { offset, of, options });
     const out = [];
     let start = 0;
     for (const group of groups) {
@@ -55,7 +59,8 @@
 
   /** The bar under a list longer than the smallest page, else null. redraw draws the list again; the list's first heading carries data-pager-top, where the reader lands. */
   function bar(h, { key, total, offset, size }, label, redraw) {
-    if (total <= SIZES[0]) return null;
+    const options = optionsOf(key);
+    if (total <= options[0]) return null;
     const then = (change) => () => {
       change();
       redraw();
@@ -63,7 +68,7 @@
       top?.scrollIntoView({ block: "start" });
       top?.focus({ preventScroll: true });
     };
-    const select = h("select", { "aria-label": `${label}: rows per page`, onchange: (e) => then(() => resize(key, Number(e.target.value)))() }, SIZES.map((n) => h("option", { value: String(n) }, `${n} per page`)));
+    const select = h("select", { "aria-label": `${label}: rows per page`, onchange: (e) => then(() => resize(key, Number(e.target.value)))() }, options.map((n) => h("option", { value: String(n) }, `${n} per page`)));
     select.value = String(size);
     const last = offset + size >= total;
     return h("nav", { class: "pager", "aria-label": `${label}: pages` }, [
